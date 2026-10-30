@@ -22,5 +22,9 @@ export async function fetchProduct(id) {
   const response = await api.get(`/products/${id}`)
   return response.data
 }
+export async function fetchPromotions() {
+  const response = await api.get('/promotions')
+  return response.data
+}
 
 export default api
