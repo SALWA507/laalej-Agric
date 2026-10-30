@@ -1,3 +1,4 @@
+
 import { Navigate, Route, Routes } from 'react-router-dom'
 import AppLayout from './components/AppLayout'
 import Hero from './components/Hero'
@@ -11,6 +12,7 @@ function App() {
         <Route index element={<Hero />} />
         <Route path="catalogue" element={<Catalogue />} />
       </Route>
+
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   )

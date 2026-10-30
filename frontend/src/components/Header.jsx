@@ -1,7 +1,181 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
+import {
+  Tractor,
+  Factory,
+  Droplets,
+  Car,
+  Monitor,
+  Cog,
+  Wrench,
+  ChevronRight,
+  Menu,
+  Search,
+  UserRound,
+  Heart,
+  ShoppingCart,
+} from 'lucide-react'
+
 import { fetchCategories } from '../services/api'
+
+const categoryIcons = {
+  'Pièces agricoles': Tractor,
+  'Pièces industrielles': Factory,
+  'Droguerie pro': Droplets,
+  'Pièces auto': Car,
+  'Informatique et Electronique': Monitor,
+  'Machinisme agricole': Cog,
+  'Irrigation & pompage': Droplets,
+}
+
+const subcategoriesData = {
+  'Pièces agricoles': [
+    {
+      title: 'Pneumatiques & roues',
+      items: ['Pneus agricoles', 'Jantes', 'Chambres à air', 'Roues jumelées'],
+    },
+    {
+      title: 'Hydraulique',
+      items: [
+        'Pompes hydrauliques',
+        'Vérins',
+        'Distributeurs',
+        'Flexibles hydrauliques',
+      ],
+    },
+    {
+      title: 'Transmission',
+      items: [
+        'Embrayages',
+        'Cardans',
+        'Boîtes de vitesses',
+        'Arbres de prise de force',
+      ],
+    },
+    {
+      title: 'Travail du sol',
+      items: [
+        'Disques de herse',
+        'Socs de charrue',
+        'Dents de cultivateur',
+        'Lames de rotavator',
+      ],
+    },
+  ],
+
+  'Pièces industrielles': [
+    {
+      title: 'Roulements',
+      items: [
+        'Roulements à billes',
+        'Roulements à rouleaux',
+        'Paliers',
+        'Butées',
+      ],
+    },
+    {
+      title: 'Courroies & chaînes',
+      items: [
+        'Courroies trapézoïdales',
+        'Courroies crantées',
+        'Chaînes à rouleaux',
+        'Pignons',
+      ],
+    },
+    {
+      title: 'Moteurs électriques',
+      items: [
+        'Moteurs triphasés',
+        'Variateurs',
+        'Réducteurs',
+        'Accouplements',
+      ],
+    },
+    {
+      title: 'Étanchéité',
+      items: ['Joints spi', 'Joints toriques', 'Garnitures', 'Presse-étoupes'],
+    },
+  ],
+
+  'Droguerie pro': [
+    {
+      title: 'Huiles & lubrifiants',
+      items: [
+        'Huile moteur',
+        'Huile hydraulique',
+        'Huile de boîte',
+        'Lubrifiants',
+      ],
+    },
+    {
+      title: 'Graisses',
+      items: [
+        'Graisse multi-usage',
+        'Graisse haute température',
+        'Graisse alimentaire',
+        'Sprays',
+      ],
+    },
+    {
+      title: 'Nettoyage',
+      items: [
+        'Dégraissants',
+        'Nettoyants freins',
+        'Savons mains',
+        'Chiffons',
+      ],
+    },
+    {
+      title: 'Protection',
+      items: ['Antirouille', 'Peintures', 'Gants', 'Lunettes'],
+    },
+  ],
+
+  'Machinisme agricole': [
+    {
+      title: 'Tracteurs',
+      items: ['Tracteurs agricoles', 'Chargeurs', 'Accessoires'],
+    },
+    {
+      title: 'Matériel agricole',
+      items: ['Faucheuses', 'Presses', 'Pulvérisateurs'],
+    },
+  ],
+
+  'Irrigation & pompage': [
+    {
+      title: 'Pompage',
+      items: ['Pompes à eau', 'Pompes immergées', 'Motopompes'],
+    },
+    {
+      title: 'Irrigation',
+      items: ['Tuyaux', 'Goutte-à-goutte', 'Aspersion', 'Raccords'],
+    },
+  ],
+
+  'Pièces auto': [
+    {
+      title: 'Moteur',
+      items: ['Filtres', 'Courroies', 'Pompes', 'Joints'],
+    },
+    {
+      title: 'Équipement',
+      items: ['Freinage', 'Batteries', 'Éclairage', 'Suspension'],
+    },
+  ],
+
+  'Informatique et Electronique': [
+    {
+      title: 'Informatique',
+      items: ['Ordinateurs', 'Écrans', 'Accessoires'],
+    },
+    {
+      title: 'Électronique',
+      items: ['Câbles', 'Connecteurs', 'Composants'],
+    },
+  ],
+}
 
 function Header() {
   const searchInputRef = useRef(null)
@@ -10,18 +184,27 @@ function Header() {
 
   const [categories, setCategories] = useState([])
   const [selectedCategory, setSelectedCategory] = useState('')
+  const [showCategories, setShowCategories] = useState(false)
+  const [activeCategory, setActiveCategory] = useState(null)
 
   const params = new URLSearchParams(location.search)
-  const urlSearch = location.pathname === '/catalogue'
-    ? params.get('search') ?? ''
-    : ''
+
+  const urlSearch =
+    location.pathname === '/catalogue'
+      ? params.get('search') ?? ''
+      : ''
 
   useEffect(() => {
     async function loadCategories() {
       try {
         const result = await fetchCategories()
         const data = Array.isArray(result) ? result : result.data ?? []
+
         setCategories(data)
+
+        if (data.length > 0) {
+          setActiveCategory(data[0])
+        }
       } catch (error) {
         console.error('Erreur chargement catégories:', error)
       }
@@ -36,6 +219,8 @@ function Header() {
         ? params.get('category_id') ?? ''
         : '',
     )
+
+    setShowCategories(false)
   }, [location.pathname, location.search])
 
   function handleSearch(event) {
@@ -45,9 +230,15 @@ function Header() {
     const searchParams = new URLSearchParams()
 
     if (query) searchParams.set('search', query)
-    if (selectedCategory) searchParams.set('category_id', selectedCategory)
+    if (selectedCategory) {
+      searchParams.set('category_id', selectedCategory)
+    }
 
-    navigate(`/catalogue${searchParams.toString() ? `?${searchParams}` : ''}`)
+    setShowCategories(false)
+
+    navigate(
+      `/catalogue${searchParams.toString() ? `?${searchParams}` : ''}`,
+    )
   }
 
   function openCategory(categoryId) {
@@ -56,7 +247,22 @@ function Header() {
     if (urlSearch) searchParams.set('search', urlSearch)
     if (categoryId) searchParams.set('category_id', categoryId)
 
-    navigate(`/catalogue${searchParams.toString() ? `?${searchParams}` : ''}`)
+    setShowCategories(false)
+
+    navigate(
+      `/catalogue${searchParams.toString() ? `?${searchParams}` : ''}`,
+    )
+  }
+
+  function openSubcategory(categoryId, item) {
+    const searchParams = new URLSearchParams()
+
+    searchParams.set('category_id', categoryId)
+    searchParams.set('search', item)
+
+    setShowCategories(false)
+
+    navigate(`/catalogue?${searchParams.toString()}`)
   }
 
   return (
@@ -74,6 +280,7 @@ function Header() {
             onChange={(event) => setSelectedCategory(event.target.value)}
           >
             <option value="">Toutes les catégories</option>
+
             {categories.map((category) => (
               <option key={category.id} value={category.id}>
                 {category.name}
@@ -91,10 +298,7 @@ function Header() {
           />
 
           <button type="submit" aria-label="Rechercher">
-            <svg className="i" viewBox="0 0 24 24" aria-hidden="true">
-              <circle cx="11" cy="11" r="7" />
-              <path d="M20 20l-4-4" />
-            </svg>
+            <Search className="i" size={20} />
           </button>
         </form>
 
@@ -104,10 +308,7 @@ function Header() {
           aria-label="Compte et commandes"
           onClick={() => navigate('/login')}
         >
-          <svg className="i" viewBox="0 0 24 24" aria-hidden="true">
-            <circle cx="12" cy="8" r="4" />
-            <path d="M4 21c1-4 4-6 8-6s7 2 8 6" />
-          </svg>
+          <UserRound className="i" size={21} />
           <span className="hb-copy">
             Bonjour, identifiez-vous
             <b>Compte et commandes</b>
@@ -120,9 +321,7 @@ function Header() {
           aria-label="Favoris"
           onClick={() => navigate('/favoris')}
         >
-          <svg className="i" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M12 20s-8-5-8-11a4.5 4.5 0 018-2.5A4.5 4.5 0 0120 9c0 6-8 11-8 11z" />
-          </svg>
+          <Heart className="i" size={21} />
           <span>Favoris</span>
           <b className="n">0</b>
         </button>
@@ -133,11 +332,7 @@ function Header() {
           aria-label="Panier"
           onClick={() => navigate('/panier')}
         >
-          <svg className="i" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M3 4h3l2.5 11h10L21 7H7" />
-            <circle cx="10" cy="20" r="1.4" />
-            <circle cx="17" cy="20" r="1.4" />
-          </svg>
+          <ShoppingCart className="i" size={21} />
           <span>Panier</span>
           <b className="n">0</b>
         </button>
@@ -148,11 +343,16 @@ function Header() {
           <button
             type="button"
             className="all"
-            onClick={() => navigate('/catalogue')}
+            aria-expanded={showCategories}
+            onClick={() => {
+              setShowCategories((previous) => !previous)
+
+              if (categories.length > 0) {
+                setActiveCategory((current) => current ?? categories[0])
+              }
+            }}
           >
-            <svg className="i" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M4 7h16M4 12h16M4 17h16" />
-            </svg>
+            <Menu className="i" size={20} />
             Toutes les catégories
           </button>
 
@@ -174,6 +374,98 @@ function Header() {
             </button>
           ))}
         </nav>
+
+        {showCategories && (
+          <div
+            className="mega-menu"
+            onMouseLeave={() => setShowCategories(false)}
+          >
+            <div className="mega-menu-content">
+              <div className="mega-sidebar">
+                {categories.map((category) => {
+                  const Icon = categoryIcons[category.name] || Wrench
+
+                  return (
+                    <button
+                      type="button"
+                      key={category.id}
+                      className={`mega-sidebar-item ${
+                        activeCategory?.id === category.id ? 'active' : ''
+                      }`}
+                      onMouseEnter={() => setActiveCategory(category)}
+                      onFocus={() => setActiveCategory(category)}
+                      onClick={() => setActiveCategory(category)}
+                    >
+                      <Icon size={20} strokeWidth={1.8} />
+                      <span>{category.name}</span>
+                      <ChevronRight size={17} />
+                    </button>
+                  )
+                })}
+              </div>
+
+              <div className="mega-panel">
+                {activeCategory && (
+                  <>
+                    <div className="mega-panel-header">
+                      <h3>{activeCategory.name}</h3>
+
+                      <button
+                        type="button"
+                        className="mega-view-all"
+                        onClick={() => openCategory(activeCategory.id)}
+                      >
+                        Voir toute la catégorie
+                        <ChevronRight size={16} />
+                      </button>
+                    </div>
+
+                    <div className="mega-sections">
+                      {(subcategoriesData[activeCategory.name] ?? []).map(
+                        (section) => (
+                          <div
+                            className="mega-subcategory"
+                            key={section.title}
+                          >
+                            <h4>{section.title}</h4>
+
+                            <ul>
+                              {section.items.map((item) => (
+                                <li key={item}>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      openSubcategory(activeCategory.id, item)
+                                    }
+                                  >
+                                    {item}
+                                  </button>
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        ),
+                      )}
+
+                      {(subcategoriesData[activeCategory.name] ?? []).length ===
+                        0 && (
+                        <p className="mega-empty">
+                          Découvrez prochainement nos sous-catégories.
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="mega-quote">
+                      Une pièce n’est pas listée ?{' '}
+                      <strong>Demandez un devis</strong> – nos conseillers
+                      la trouvent pour vous.
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </header>
   )
