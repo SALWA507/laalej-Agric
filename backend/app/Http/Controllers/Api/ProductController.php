@@ -152,4 +152,16 @@ class ProductController extends Controller
             'message' => 'Produit supprimé avec succès.',
         ]);
     }
+    
+public function promotions()
+{
+    $products = Product::with('category')
+        ->where('is_active', true)
+        ->where('discount_percentage', '>', 0)
+        ->latest()
+        ->paginate(12);
+
+    return response()->json($products);
+}
+
 }
