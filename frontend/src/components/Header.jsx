@@ -8,13 +8,13 @@ import {
   Car,
   Monitor,
   Cog,
-  Wrench,
   ChevronRight,
   Menu,
   Search,
   UserRound,
   Heart,
   ShoppingCart,
+  Wrench,
 } from 'lucide-react'
 
 import { fetchCategories } from '../services/api'
@@ -184,6 +184,7 @@ function Header() {
 
   const [categories, setCategories] = useState([])
   const [selectedCategory, setSelectedCategory] = useState('')
+  const [searchInput, setSearchInput] = useState('')
   const [showCategories, setShowCategories] = useState(false)
   const [activeCategory, setActiveCategory] = useState(null)
 
@@ -213,7 +214,10 @@ function Header() {
     loadCategories()
   }, [])
 
+  // Synchroniser le champ de recherche et la catégorie avec l'URL
   useEffect(() => {
+    setSearchInput(urlSearch)
+
     setSelectedCategory(
       location.pathname === '/catalogue'
         ? params.get('category_id') ?? ''
@@ -223,21 +227,71 @@ function Header() {
     setShowCategories(false)
   }, [location.pathname, location.search])
 
-  function handleSearch(event) {
-    event.preventDefault()
+  // Recherche instantanée à chaque caractère
+  function handleSearchChange(event) {
+    const query = event.target.value
+    setSearchInput(query)
 
-    const query = searchInputRef.current?.value.trim() ?? ''
-    const searchParams = new URLSearchParams()
+    const searchParams = new URLSearchParams(location.search)
 
-    if (query) searchParams.set('search', query)
+    if (query.trim()) {
+      searchParams.set('search', query.trim())
+    } else {
+      searchParams.delete('search')
+    }
+
+    // Garder la catégorie sélectionnée pendant la recherche
     if (selectedCategory) {
       searchParams.set('category_id', selectedCategory)
     }
 
+    const queryString = searchParams.toString()
+
+    navigate(
+      `/catalogue${queryString ? `?${queryString}` : ''}`,
+      { replace: true },
+    )
+
     setShowCategories(false)
+  }
+
+  function handleSearch(event) {
+    event.preventDefault()
+
+    const searchParams = new URLSearchParams()
+
+    if (searchInput.trim()) {
+      searchParams.set('search', searchInput.trim())
+    }
+
+    if (selectedCategory) {
+      searchParams.set('category_id', selectedCategory)
+    }
 
     navigate(
       `/catalogue${searchParams.toString() ? `?${searchParams}` : ''}`,
+    )
+
+    setShowCategories(false)
+  }
+
+  function handleCategoryChange(event) {
+    const categoryId = event.target.value
+    setSelectedCategory(categoryId)
+
+    const searchParams = new URLSearchParams()
+
+    if (searchInput.trim()) {
+      searchParams.set('search', searchInput.trim())
+    }
+
+    if (categoryId) {
+      searchParams.set('category_id', categoryId)
+    }
+
+    navigate(
+      `/catalogue${searchParams.toString() ? `?${searchParams}` : ''}`,
+      { replace: true },
     )
   }
 
@@ -246,6 +300,8 @@ function Header() {
 
     if (urlSearch) searchParams.set('search', urlSearch)
     if (categoryId) searchParams.set('category_id', categoryId)
+
+    setSelectedCategory(categoryId || '')
 
     setShowCategories(false)
 
@@ -260,6 +316,8 @@ function Header() {
     searchParams.set('category_id', categoryId)
     searchParams.set('search', item)
 
+    setSelectedCategory(String(categoryId))
+    setSearchInput(item)
     setShowCategories(false)
 
     navigate(`/catalogue?${searchParams.toString()}`)
@@ -277,7 +335,7 @@ function Header() {
           <select
             aria-label="Catégorie"
             value={selectedCategory}
-            onChange={(event) => setSelectedCategory(event.target.value)}
+            onChange={handleCategoryChange}
           >
             <option value="">Toutes les catégories</option>
 
@@ -289,10 +347,10 @@ function Header() {
           </select>
 
           <input
-            key={`${location.pathname}:${urlSearch}`}
             ref={searchInputRef}
             type="text"
-            defaultValue={urlSearch}
+            value={searchInput}
+            onChange={handleSearchChange}
             aria-label="Rechercher"
             placeholder="Rechercher une pièce, une marque ou une référence"
           />
