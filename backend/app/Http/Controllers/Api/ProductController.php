@@ -66,6 +66,7 @@ class ProductController extends Controller
             'slug' => ['nullable', 'string', 'max:255', 'unique:products,slug'],
             'description' => ['nullable', 'string'],
             'price' => ['required', 'numeric', 'min:0'],
+            'discount_percentage' => ['sometimes', 'numeric', 'min:0', 'max:100'],
             'stock' => ['sometimes', 'integer', 'min:0'],
             'reference' => ['nullable', 'string', 'max:255', 'unique:products,reference'],
             'brand' => ['nullable', 'string', 'max:255'],
@@ -104,6 +105,7 @@ class ProductController extends Controller
             ],
             'description' => ['nullable', 'string'],
             'price' => ['sometimes', 'required', 'numeric', 'min:0'],
+            'discount_percentage' => ['sometimes', 'numeric', 'min:0', 'max:100'],
             'stock' => ['sometimes', 'integer', 'min:0'],
             'reference' => [
                 'nullable',
@@ -152,16 +154,16 @@ class ProductController extends Controller
             'message' => 'Produit supprimé avec succès.',
         ]);
     }
-    
-public function promotions()
-{
-    $products = Product::with('category')
-        ->where('is_active', true)
-        ->where('discount_percentage', '>', 0)
-        ->latest()
-        ->paginate(12);
 
-    return response()->json($products);
-}
+    // Afficher les produits en promotion
+    public function promotions()
+    {
+        $products = Product::with('category')
+            ->where('is_active', true)
+            ->where('discount_percentage', '>', 0)
+            ->latest()
+            ->paginate(12);
 
+        return response()->json($products);
+    }
 }
