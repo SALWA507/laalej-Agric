@@ -3,6 +3,7 @@ import heroImage from '../assets/hero/laalej-hero.jpg'
 import HomeCategories from './HomeCategories'
 import SeasonOffers from './SeasonOffers'
 import CategoryExplorer from './CategoryExplorer'
+import BrandNames from './BrandNames'
 function Hero() {
   return (
     <>
@@ -45,6 +46,7 @@ function Hero() {
       <HomeCategories />
       <SeasonOffers />
       <CategoryExplorer />
+      <BrandNames />
     </>
   )
 }
