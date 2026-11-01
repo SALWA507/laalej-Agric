@@ -1164,3 +1164,184 @@ footer .wrap {
     font-size: 23px;
   }
 }
+
+/* =========================================
+   SEASON OFFERS
+========================================= */
+
+.season-offers {
+  padding: 20px 0 40px;
+  background: #fff;
+}
+
+.season-offers-banner {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  min-height: 270px;
+  padding: 25px 35px;
+  border-radius: 18px;
+  overflow: hidden;
+  background: linear-gradient(120deg, #f7f7f9, #fff0f2);
+  position: relative;
+}
+
+.season-offers-content {
+  position: relative;
+  z-index: 2;
+}
+
+.season-offers-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  margin-bottom: 15px;
+  border-radius: 30px;
+  background: #e51d3f;
+  color: white;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.season-offers-content h2 {
+  margin: 0;
+  color: #202124;
+  font-size: clamp(30px, 3vw, 40px);
+  font-weight: 800;
+  line-height: 1.1;
+}
+
+.season-offers-content h2 span {
+  color: #e51d3f;
+}
+
+.season-offers-content h3 {
+  margin: 5px 0 12px;
+  color: #202124;
+  font-size: clamp(22px, 2.5vw, 29px);
+  font-weight: 500;
+}
+
+.season-offers-content p {
+  margin-bottom: 18px;
+  color: #606168;
+  font-size: 14px;
+}
+
+.season-offers-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 19px;
+  border-radius: 30px;
+  background: #e51d3f;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: none;
+  transition: all 0.25s ease;
+}
+
+.season-offers-button:hover {
+  background: #bd1632;
+  transform: translateY(-2px);
+  box-shadow: 0 6px 16px rgba(229, 29, 63, 0.2);
+}
+
+.season-offers-visual {
+  position: relative;
+  min-height: 200px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 13px;
+}
+
+.season-icon-card {
+  width: 85px;
+  height: 90px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #e51d3f;
+  background: white;
+  border: 1px solid #f3d5da;
+  border-radius: 15px;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.06);
+  transform: translateY(8px);
+}
+
+.season-icon-card:nth-child(2) {
+  transform: translateY(-10px);
+}
+
+.season-discount {
+  position: absolute;
+  top: 0;
+  right: 0;
+  padding: 9px 14px;
+  border-radius: 10px;
+  background: #e51d3f;
+  color: #fff;
+  font-size: 19px;
+  font-weight: 800;
+  transform: rotate(7deg);
+  box-shadow: 0 5px 15px rgba(0, 0, 0, 0.15);
+}
+
+/* Responsive */
+
+@media (max-width: 768px) {
+  .season-offers-banner {
+    grid-template-columns: 1fr;
+    padding: 24px 20px;
+    text-align: center;
+  }
+
+  .season-offers-visual {
+    min-height: 160px;
+  }
+
+  .season-offers-content h2 {
+    font-size: 32px;
+  }
+
+  .season-offers-content h3 {
+    font-size: 24px;
+  }
+}
+
+@media (max-width: 480px) {
+  .season-offers {
+    padding: 15px 0 30px;
+  }
+
+  .season-offers-banner {
+    padding: 20px 15px;
+    border-radius: 16px;
+  }
+
+  .season-offers-visual {
+    min-height: 145px;
+    gap: 9px;
+  }
+
+  .season-icon-card {
+    width: 72px;
+    height: 78px;
+  }
+
+  .season-icon-card svg {
+    width: 38px;
+    height: 38px;
+  }
+
+  .season-discount {
+    font-size: 16px;
+  }
+
+  .season-offers-content p {
+    font-size: 13px;
+  }
+}

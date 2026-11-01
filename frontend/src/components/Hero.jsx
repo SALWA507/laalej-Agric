@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom'
 import heroImage from '../assets/hero/laalej-hero.jpg'
 import HomeCategories from './HomeCategories'
-
+import SeasonOffers from './SeasonOffers'
 function Hero() {
   return (
     <>
@@ -42,6 +42,7 @@ function Hero() {
       </section>
 
       <HomeCategories />
+      <SeasonOffers />
     </>
   )
 }
