@@ -7,6 +7,7 @@ use App\Models\Category;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Support\Facades\Storage;
 
 class CategoryController extends Controller
 {
@@ -31,19 +32,24 @@ class CategoryController extends Controller
         );
     }
 
-    // Ajouter une catégorie
+    // Ajouter une catégorie avec image
     public function store(Request $request)
     {
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255', 'unique:categories,name'],
             'slug' => ['nullable', 'string', 'max:255', 'unique:categories,slug'],
             'description' => ['nullable', 'string'],
-            'image' => ['nullable', 'string', 'max:2048'],
+            'image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
             'is_active' => ['sometimes', 'boolean'],
         ]);
 
         $validated['slug'] = $validated['slug']
             ?? Str::slug($validated['name']);
+
+        // Stocker l'image dans storage/app/public/categories
+        $validated['image'] = $request->hasFile('image')
+            ? $request->file('image')->store('categories', 'public')
+            : null;
 
         $category = Category::create($validated);
 
@@ -63,13 +69,28 @@ class CategoryController extends Controller
                 Rule::unique('categories', 'slug')->ignore($category->id),
             ],
             'description' => ['nullable', 'string'],
-            'image' => ['nullable', 'string', 'max:2048'],
+            'image' => ['sometimes', 'nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
             'is_active' => ['sometimes', 'boolean'],
         ]);
 
+        // Garder l'ancienne image si aucun nouveau fichier n'est envoyé
+        unset($validated['image']);
+
+        // Remplacer l'image si une nouvelle est envoyée
+        if ($request->hasFile('image')) {
+            $newImagePath = $request->file('image')
+                ->store('categories', 'public');
+
+            if ($category->image) {
+                Storage::disk('public')->delete($category->image);
+            }
+
+            $validated['image'] = $newImagePath;
+        }
+
         $category->update($validated);
 
-        return response()->json($category);
+        return response()->json($category->fresh());
     }
 
     // Supprimer une catégorie
@@ -79,6 +100,10 @@ class CategoryController extends Controller
             return response()->json([
                 'message' => 'Impossible de supprimer cette catégorie car elle contient des produits.',
             ], 409);
+        }
+
+        if ($category->image) {
+            Storage::disk('public')->delete($category->image);
         }
 
         $category->delete();

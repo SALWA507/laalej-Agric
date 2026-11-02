@@ -5,7 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
-
+use Illuminate\Support\Facades\Storage;
 class Category extends Model
 {
     use HasFactory;
@@ -17,7 +17,14 @@ class Category extends Model
         'image',
         'is_active',
     ];
+protected $appends = ['image_url'];
 
+public function getImageUrlAttribute(): ?string
+{
+    return $this->image
+        ? asset('storage/' . $this->image)
+        : null;
+}
     protected function casts(): array
     {
         return [
