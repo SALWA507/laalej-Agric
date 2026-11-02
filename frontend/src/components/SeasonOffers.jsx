@@ -32,10 +32,10 @@ function SeasonOffers() {
               Batteries, pompes, courroies et plus encore.
             </p>
 
-            <Link to="/catalogue" className="season-offers-button">
-              Voir les offres
-              <ArrowRight size={19} />
-            </Link>
+            <Link to="/promotions" className="season-offers-button">
+  Voir les offres
+  <ArrowRight size={19} />
+</Link>
 
           </div>
 

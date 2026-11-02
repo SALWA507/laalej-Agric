@@ -4,6 +4,9 @@ import AppLayout from './components/AppLayout'
 import Hero from './components/Hero'
 import Catalogue from './pages/Catalogue'
 import Promotions from './pages/Promotions'
+import Favorites from './pages/Favorites'
+import Login from './pages/Login'
+import Register from './pages/Register'
 import './App.css'
 
 function App() {
@@ -13,7 +16,11 @@ function App() {
         <Route index element={<Hero />} />
         <Route path="catalogue" element={<Catalogue />} />
         <Route path="promotions" element={<Promotions />} />
+        <Route path="favorites" element={<Favorites />} />
       </Route>
+
+      <Route path="/login" element={<Login />} />
+      <Route path="/register" element={<Register />} />
 
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

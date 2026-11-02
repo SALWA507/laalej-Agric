@@ -14,6 +14,7 @@ function CategoryExplorer() {
       try {
        const data = await fetchCategories()
 console.log('Categories API:', data)
+console.log('First image URL:', data[0].image_url)
 setCategories(data)
       } catch (err) {
         console.error('Erreur chargement catégories:', err)

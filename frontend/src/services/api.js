@@ -8,6 +8,35 @@ const api = axios.create({
   },
 })
 
+// Ajouter automatiquement le token si le client est connecté
+api.interceptors.request.use((config) => {
+  const token = localStorage.getItem('auth_token')
+
+  if (token) {
+    config.headers.Authorization = `Bearer ${token}`
+  }
+
+  return config
+})
+
+export async function loginUser(credentials) {
+  const response = await api.post('/login', credentials)
+
+  localStorage.setItem('auth_token', response.data.token)
+  localStorage.setItem('auth_user', JSON.stringify(response.data.user))
+
+  return response.data
+}
+
+export async function registerUser(userData) {
+  const response = await api.post('/register', userData)
+
+  localStorage.setItem('auth_token', response.data.token)
+  localStorage.setItem('auth_user', JSON.stringify(response.data.user))
+
+  return response.data
+}
+
 export async function fetchProducts(params = {}) {
   const response = await api.get('/products', { params })
   return response.data
@@ -22,8 +51,14 @@ export async function fetchProduct(id) {
   const response = await api.get(`/products/${id}`)
   return response.data
 }
+
 export async function fetchPromotions() {
   const response = await api.get('/promotions')
+  return response.data
+}
+
+export async function fetchBrands() {
+  const response = await api.get('/brands')
   return response.data
 }
 

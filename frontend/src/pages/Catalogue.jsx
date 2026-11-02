@@ -11,7 +11,12 @@ const priceFormatter = new Intl.NumberFormat('fr-MA', {
 function formatPrice(value) {
   const price = Number(value)
 
-  if (value === null || value === undefined || value === '' || Number.isNaN(price)) {
+  if (
+    value === null ||
+    value === undefined ||
+    value === '' ||
+    !Number.isFinite(price)
+  ) {
     return 'Prix non renseigné'
   }
 
@@ -29,6 +34,10 @@ function Catalogue() {
 
   const search = searchParams.get('search')?.trim() ?? ''
   const selectedCategory = searchParams.get('category_id') ?? ''
+  const selectedBrand = searchParams.get('brand') ?? ''
+
+  const hasActiveFilters =
+    search !== '' || selectedCategory !== '' || selectedBrand !== ''
 
   useEffect(() => {
     let active = true
@@ -38,7 +47,9 @@ function Catalogue() {
         const data = await fetchCategories()
 
         if (active) {
-          setCategories(Array.isArray(data) ? data : (data.data ?? []))
+          setCategories(
+            Array.isArray(data) ? data : (data.data ?? [])
+          )
         }
       } catch {
         if (active) {
@@ -65,6 +76,7 @@ function Catalogue() {
 
       if (search) params.search = search
       if (selectedCategory) params.category_id = selectedCategory
+      if (selectedBrand) params.brand = selectedBrand
 
       try {
         const data = await fetchProducts(params)
@@ -76,7 +88,7 @@ function Catalogue() {
         if (active) {
           setProducts([])
           setError(
-            'Impossible de charger le catalogue. Vérifiez que l’API Laravel est accessible.',
+            'Impossible de charger le catalogue. Vérifiez que l’API Laravel est accessible.'
           )
         }
       } finally {
@@ -91,9 +103,7 @@ function Catalogue() {
     return () => {
       active = false
     }
-  }, [search, selectedCategory])
-
-  const hasActiveFilters = search !== '' || selectedCategory !== ''
+  }, [search, selectedCategory, selectedBrand])
 
   function handleCategoryChange(event) {
     const nextParams = new URLSearchParams(searchParams)
@@ -122,16 +132,24 @@ function Catalogue() {
         <div className="catalogue-head">
           <div>
             <div className="ey">Catalogue</div>
-            <h1>Nos produits disponibles</h1>
+
+            <h1>
+              {selectedBrand
+                ? `Produits ${selectedBrand}`
+                : 'Nos produits disponibles'}
+            </h1>
+
             <p>
-              Découvrez les produits actuellement disponibles dans notre
-              catalogue.
+              {selectedBrand
+                ? `Découvrez tous nos produits de la marque ${selectedBrand}.`
+                : 'Découvrez les produits actuellement disponibles dans notre catalogue.'}
             </p>
           </div>
 
           {!loading && !error && products.length > 0 && (
             <span className="catalogue-count" aria-live="polite">
-              {products.length} résultat{products.length > 1 ? 's' : ''} affiché
+              {products.length} résultat
+              {products.length > 1 ? 's' : ''} affiché
               {products.length > 1 ? 's' : ''}
             </span>
           )}
@@ -153,6 +171,12 @@ function Catalogue() {
             ))}
           </select>
 
+          {selectedBrand && (
+            <span className="catalogue-brand-filter">
+              Marque : {selectedBrand}
+            </span>
+          )}
+
           <button
             type="button"
             className="catalogue-reset"
@@ -163,7 +187,9 @@ function Catalogue() {
           </button>
 
           {categoriesError && (
-            <p className="catalogue-filter-error">{categoriesError}</p>
+            <p className="catalogue-filter-error">
+              {categoriesError}
+            </p>
           )}
         </div>
 
@@ -177,6 +203,7 @@ function Catalogue() {
           <div className="catalogue-status" role="alert">
             <h2>Catalogue indisponible</h2>
             <p>{error}</p>
+
             <Link to="/" className="btn">
               Retour à l’accueil
             </Link>
@@ -186,16 +213,23 @@ function Catalogue() {
         {!loading && !error && products.length === 0 && (
           <div className="catalogue-status">
             <h2>
-              {hasActiveFilters ? 'Aucun résultat' : 'Aucun produit disponible'}
+              {hasActiveFilters
+                ? 'Aucun résultat'
+                : 'Aucun produit disponible'}
             </h2>
+
             <p>
               {hasActiveFilters
-                ? 'Aucun produit ne correspond à votre recherche ou à la catégorie sélectionnée.'
+                ? 'Aucun produit ne correspond à votre recherche ou aux filtres sélectionnés.'
                 : 'Le catalogue ne contient aucun produit actif pour le moment.'}
             </p>
 
             {hasActiveFilters ? (
-              <button type="button" className="btn" onClick={handleReset}>
+              <button
+                type="button"
+                className="btn"
+                onClick={handleReset}
+              >
                 Réinitialiser les filtres
               </button>
             ) : (
@@ -230,10 +264,13 @@ function Catalogue() {
 
                   <div className="product-card-body">
                     <span className="product-card-category">
-                      {product.category?.name || 'Catégorie non renseignée'}
+                      {product.category?.name ||
+                        'Catégorie non renseignée'}
                     </span>
 
-                    <h2 className="product-card-name">{product.name}</h2>
+                    <h2 className="product-card-name">
+                      {product.name}
+                    </h2>
 
                     <span className="product-card-brand">
                       {product.brand || 'Marque non renseignée'}
@@ -247,7 +284,9 @@ function Catalogue() {
                       <span
                         className={`product-card-stock${inStock ? '' : ' is-out'}`}
                       >
-                        {inStock ? `Stock : ${stock}` : 'Rupture de stock'}
+                        {inStock
+                          ? `Stock : ${stock}`
+                          : 'Rupture de stock'}
                       </span>
                     </div>
                   </div>

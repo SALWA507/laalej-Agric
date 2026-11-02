@@ -4,6 +4,7 @@ import HomeCategories from './HomeCategories'
 import SeasonOffers from './SeasonOffers'
 import CategoryExplorer from './CategoryExplorer'
 import BrandNames from './BrandNames'
+import BestSellers from './BestSellers'
 function Hero() {
   return (
     <>
@@ -47,6 +48,7 @@ function Hero() {
       <SeasonOffers />
       <CategoryExplorer />
       <BrandNames />
+      <BestSellers />
     </>
   )
 }

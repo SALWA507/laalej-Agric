@@ -11,28 +11,34 @@ use Illuminate\Validation\ValidationException;
 class AuthController extends Controller
 {
    
-    public function register(Request $request)
-    {
-        $validated = $request->validate([
-            'name' => ['required', 'string', 'max:255'],
-            'email' => ['required', 'email', 'max:255', 'unique:users,email'],
-            'password' => ['required', 'string', 'min:8', 'confirmed'],
-        ]);
+    
+public function register(Request $request)
+{
+    $validated = $request->validate([
+        'first_name' => ['required', 'string', 'max:100'],
+        'last_name' => ['required', 'string', 'max:100'],
+        'phone' => ['required', 'string', 'max:20'],
+        'email' => ['required', 'email', 'max:255', 'unique:users,email'],
+        'password' => ['required', 'string', 'min:6', 'confirmed'],
+    ]);
 
-        $user = User::create([
-            'name' => $validated['name'],
-            'email' => $validated['email'],
-            'password' => $validated['password'],
-        ]);
+    $user = User::create([
+        'first_name' => $validated['first_name'],
+        'last_name' => $validated['last_name'],
+        'name' => $validated['first_name'] . ' ' . $validated['last_name'],
+        'phone' => $validated['phone'],
+        'email' => $validated['email'],
+        'password' => $validated['password'],
+    ]);
 
-        $token = $user->createToken('auth_token')->plainTextToken;
+    $token = $user->createToken('auth_token')->plainTextToken;
 
-        return response()->json([
-            'message' => 'Compte créé avec succès.',
-            'user' => $user,
-            'token' => $token,
-        ], 201);
-    }
+    return response()->json([
+        'message' => 'Compte créé avec succès.',
+        'user' => $user,
+        'token' => $token,
+    ], 201);
+}
 
    
     public function login(Request $request)

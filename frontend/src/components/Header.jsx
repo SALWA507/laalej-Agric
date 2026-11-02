@@ -1,6 +1,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
+
 import {
   Tractor,
   Factory,
@@ -9,15 +10,18 @@ import {
   Monitor,
   Cog,
   ChevronRight,
+  ChevronDown,
+  Check,
   Menu,
   Search,
   UserRound,
   Heart,
   ShoppingCart,
   Wrench,
+  LogOut,
 } from 'lucide-react'
 
-import { fetchCategories } from '../services/api'
+import api, { fetchCategories } from '../services/api'
 
 const categoryIcons = {
   'Pièces agricoles': Tractor,
@@ -37,60 +41,30 @@ const subcategoriesData = {
     },
     {
       title: 'Hydraulique',
-      items: [
-        'Pompes hydrauliques',
-        'Vérins',
-        'Distributeurs',
-        'Flexibles hydrauliques',
-      ],
+      items: ['Pompes hydrauliques', 'Vérins', 'Distributeurs', 'Flexibles hydrauliques'],
     },
     {
       title: 'Transmission',
-      items: [
-        'Embrayages',
-        'Cardans',
-        'Boîtes de vitesses',
-        'Arbres de prise de force',
-      ],
+      items: ['Embrayages', 'Cardans', 'Boîtes de vitesses', 'Arbres de prise de force'],
     },
     {
       title: 'Travail du sol',
-      items: [
-        'Disques de herse',
-        'Socs de charrue',
-        'Dents de cultivateur',
-        'Lames de rotavator',
-      ],
+      items: ['Disques de herse', 'Socs de charrue', 'Dents de cultivateur', 'Lames de rotavator'],
     },
   ],
 
   'Pièces industrielles': [
     {
       title: 'Roulements',
-      items: [
-        'Roulements à billes',
-        'Roulements à rouleaux',
-        'Paliers',
-        'Butées',
-      ],
+      items: ['Roulements à billes', 'Roulements à rouleaux', 'Paliers', 'Butées'],
     },
     {
       title: 'Courroies & chaînes',
-      items: [
-        'Courroies trapézoïdales',
-        'Courroies crantées',
-        'Chaînes à rouleaux',
-        'Pignons',
-      ],
+      items: ['Courroies trapézoïdales', 'Courroies crantées', 'Chaînes à rouleaux', 'Pignons'],
     },
     {
       title: 'Moteurs électriques',
-      items: [
-        'Moteurs triphasés',
-        'Variateurs',
-        'Réducteurs',
-        'Accouplements',
-      ],
+      items: ['Moteurs triphasés', 'Variateurs', 'Réducteurs', 'Accouplements'],
     },
     {
       title: 'Étanchéité',
@@ -101,30 +75,15 @@ const subcategoriesData = {
   'Droguerie pro': [
     {
       title: 'Huiles & lubrifiants',
-      items: [
-        'Huile moteur',
-        'Huile hydraulique',
-        'Huile de boîte',
-        'Lubrifiants',
-      ],
+      items: ['Huile moteur', 'Huile hydraulique', 'Huile de boîte', 'Lubrifiants'],
     },
     {
       title: 'Graisses',
-      items: [
-        'Graisse multi-usage',
-        'Graisse haute température',
-        'Graisse alimentaire',
-        'Sprays',
-      ],
+      items: ['Graisse multi-usage', 'Graisse haute température', 'Graisse alimentaire', 'Sprays'],
     },
     {
       title: 'Nettoyage',
-      items: [
-        'Dégraissants',
-        'Nettoyants freins',
-        'Savons mains',
-        'Chiffons',
-      ],
+      items: ['Dégraissants', 'Nettoyants freins', 'Savons mains', 'Chiffons'],
     },
     {
       title: 'Protection',
@@ -179,27 +138,66 @@ const subcategoriesData = {
 
 function Header() {
   const searchInputRef = useRef(null)
+  const categoryDropdownRef = useRef(null)
+
   const navigate = useNavigate()
   const location = useLocation()
 
   const [categories, setCategories] = useState([])
   const [selectedCategory, setSelectedCategory] = useState('')
   const [searchInput, setSearchInput] = useState('')
+
+  const [showSearchCategories, setShowSearchCategories] = useState(false)
   const [showCategories, setShowCategories] = useState(false)
   const [activeCategory, setActiveCategory] = useState(null)
 
+  const [favoriteCount, setFavoriteCount] = useState(0)
+
+  // Utilisateur connecté
+  const [user, setUser] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem('auth_user')) || null
+    } catch {
+      return null
+    }
+  })
+
   const params = new URLSearchParams(location.search)
+
+  const isPromotionsActive = location.pathname === '/promotions'
+  const isCatalogueActive = location.pathname === '/catalogue'
+
+  const activeNavCategoryId = isCatalogueActive
+    ? params.get('category_id')
+    : null
+
+  const isAllCategoriesActive =
+    isCatalogueActive && !activeNavCategoryId
 
   const urlSearch =
     location.pathname === '/catalogue'
       ? params.get('search') ?? ''
       : ''
 
+  const selectedCategoryName =
+    categories.find(
+      (category) => String(category.id) === String(selectedCategory),
+    )?.name || 'Toutes les catégories'
+
+  // Charger les catégories
   useEffect(() => {
     async function loadCategories() {
       try {
         const result = await fetchCategories()
-        const data = Array.isArray(result) ? result : result.data ?? []
+        const payload = result?.data ?? result
+
+        const data = Array.isArray(payload)
+          ? payload
+          : Array.isArray(payload?.data)
+            ? payload.data
+            : Array.isArray(payload?.data?.data)
+              ? payload.data.data
+              : []
 
         setCategories(data)
 
@@ -208,13 +206,122 @@ function Header() {
         }
       } catch (error) {
         console.error('Erreur chargement catégories:', error)
+        setCategories([])
       }
     }
 
     loadCategories()
   }, [])
 
-  // Synchroniser le champ de recherche et la catégorie avec l'URL
+  // Synchroniser l'utilisateur après navigation
+  useEffect(() => {
+    try {
+      const savedUser = localStorage.getItem('auth_user')
+      const token = localStorage.getItem('auth_token')
+
+      setUser(token && savedUser ? JSON.parse(savedUser) : null)
+    } catch {
+      setUser(null)
+    }
+  }, [location.pathname])
+
+  // Charger le nombre de favoris depuis Laravel
+  useEffect(() => {
+    let active = true
+
+    const loadFavoriteCount = async () => {
+      const token = localStorage.getItem('auth_token')
+
+      if (!token) {
+        if (active) {
+          setFavoriteCount(0)
+        }
+        return
+      }
+
+      try {
+        const response = await api.get('/favorites')
+        const favorites = response.data.data || []
+
+        if (active) {
+          setFavoriteCount(favorites.length)
+        }
+      } catch (error) {
+        console.error('Erreur chargement compteur favoris:', error)
+
+        if (active) {
+          setFavoriteCount(0)
+        }
+
+        if (error.response?.status === 401) {
+          localStorage.removeItem('auth_token')
+          localStorage.removeItem('auth_user')
+          setUser(null)
+        }
+      }
+    }
+
+    loadFavoriteCount()
+
+    const handleFavoritesUpdated = () => {
+      loadFavoriteCount()
+    }
+
+    window.addEventListener('favorites-updated', handleFavoritesUpdated)
+
+    return () => {
+      active = false
+      window.removeEventListener(
+        'favorites-updated',
+        handleFavoritesUpdated
+      )
+    }
+  }, [user, location.pathname])
+
+  // Déconnexion
+  async function handleLogout() {
+    try {
+      await api.post('/logout')
+    } catch (error) {
+      console.error('Erreur déconnexion:', error)
+    } finally {
+      localStorage.removeItem('auth_token')
+      localStorage.removeItem('auth_user')
+
+      setUser(null)
+      setFavoriteCount(0)
+
+      navigate('/')
+    }
+  }
+
+  // Fermer le dropdown en cliquant à l'extérieur
+  useEffect(() => {
+    function handleClickOutside(event) {
+      if (
+        categoryDropdownRef.current &&
+        !categoryDropdownRef.current.contains(event.target)
+      ) {
+        setShowSearchCategories(false)
+      }
+    }
+
+    function handleEscape(event) {
+      if (event.key === 'Escape') {
+        setShowSearchCategories(false)
+      }
+    }
+
+    document.addEventListener('mousedown', handleClickOutside)
+    document.addEventListener('keydown', handleEscape)
+
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside)
+      document.removeEventListener('keydown', handleEscape)
+    }
+  }, [])
+
+  // Synchroniser avec l'URL
   useEffect(() => {
     setSearchInput(urlSearch)
 
@@ -225,26 +332,33 @@ function Header() {
     )
 
     setShowCategories(false)
+    setShowSearchCategories(false)
   }, [location.pathname, location.search])
 
-  // Recherche instantanée à chaque caractère
+  // Construire les paramètres de recherche
+  function buildSearchParams(
+    categoryId = selectedCategory,
+    query = searchInput
+  ) {
+    const searchParams = new URLSearchParams()
+
+    if (query.trim()) {
+      searchParams.set('search', query.trim())
+    }
+
+    if (categoryId) {
+      searchParams.set('category_id', categoryId)
+    }
+
+    return searchParams
+  }
+
+  // Recherche instantanée
   function handleSearchChange(event) {
     const query = event.target.value
     setSearchInput(query)
 
-    const searchParams = new URLSearchParams(location.search)
-
-    if (query.trim()) {
-      searchParams.set('search', query.trim())
-    } else {
-      searchParams.delete('search')
-    }
-
-    // Garder la catégorie sélectionnée pendant la recherche
-    if (selectedCategory) {
-      searchParams.set('category_id', selectedCategory)
-    }
-
+    const searchParams = buildSearchParams(selectedCategory, query)
     const queryString = searchParams.toString()
 
     navigate(
@@ -255,61 +369,57 @@ function Header() {
     setShowCategories(false)
   }
 
+  // Recherche avec le bouton
   function handleSearch(event) {
     event.preventDefault()
 
-    const searchParams = new URLSearchParams()
+    const searchParams = buildSearchParams()
+    const queryString = searchParams.toString()
 
-    if (searchInput.trim()) {
-      searchParams.set('search', searchInput.trim())
-    }
-
-    if (selectedCategory) {
-      searchParams.set('category_id', selectedCategory)
-    }
-
-    navigate(
-      `/catalogue${searchParams.toString() ? `?${searchParams}` : ''}`,
-    )
+    navigate(`/catalogue${queryString ? `?${queryString}` : ''}`)
 
     setShowCategories(false)
+    setShowSearchCategories(false)
   }
 
-  function handleCategoryChange(event) {
-    const categoryId = event.target.value
-    setSelectedCategory(categoryId)
+  // Sélectionner une catégorie dans la recherche
+  function handleCategorySelect(categoryId) {
+    const id = String(categoryId || '')
 
+    setSelectedCategory(id)
+    setShowSearchCategories(false)
+
+    const searchParams = buildSearchParams(id)
+    const queryString = searchParams.toString()
+
+    navigate(
+      `/catalogue${queryString ? `?${queryString}` : ''}`,
+      { replace: true },
+    )
+  }
+
+  // Ouvrir une catégorie
+  function openCategory(categoryId) {
     const searchParams = new URLSearchParams()
 
-    if (searchInput.trim()) {
-      searchParams.set('search', searchInput.trim())
+    if (urlSearch) {
+      searchParams.set('search', urlSearch)
     }
 
     if (categoryId) {
       searchParams.set('category_id', categoryId)
     }
 
-    navigate(
-      `/catalogue${searchParams.toString() ? `?${searchParams}` : ''}`,
-      { replace: true },
-    )
-  }
-
-  function openCategory(categoryId) {
-    const searchParams = new URLSearchParams()
-
-    if (urlSearch) searchParams.set('search', urlSearch)
-    if (categoryId) searchParams.set('category_id', categoryId)
-
-    setSelectedCategory(categoryId || '')
-
+    setSelectedCategory(String(categoryId || ''))
     setShowCategories(false)
+    setShowSearchCategories(false)
 
     navigate(
       `/catalogue${searchParams.toString() ? `?${searchParams}` : ''}`,
     )
   }
 
+  // Ouvrir une sous-catégorie
   function openSubcategory(categoryId, item) {
     const searchParams = new URLSearchParams()
 
@@ -319,6 +429,7 @@ function Header() {
     setSelectedCategory(String(categoryId))
     setSearchInput(item)
     setShowCategories(false)
+    setShowSearchCategories(false)
 
     navigate(`/catalogue?${searchParams.toString()}`)
   }
@@ -331,20 +442,89 @@ function Header() {
           <small>AGRICOLE</small>
         </Link>
 
+        {/* Search bar */}
         <form className="sb" role="search" onSubmit={handleSearch}>
-          <select
-            aria-label="Catégorie"
-            value={selectedCategory}
-            onChange={handleCategoryChange}
-          >
-            <option value="">Toutes les catégories</option>
+          <div className="search-category" ref={categoryDropdownRef}>
+            <button
+              type="button"
+              className={`search-category-trigger ${
+                showSearchCategories ? 'is-open' : ''
+              }`}
+              aria-expanded={showSearchCategories}
+              aria-haspopup="listbox"
+              onClick={() =>
+                setShowSearchCategories((previous) => !previous)
+              }
+            >
+              <span className="search-category-label">
+                {selectedCategoryName}
+              </span>
 
-            {categories.map((category) => (
-              <option key={category.id} value={category.id}>
-                {category.name}
-              </option>
-            ))}
-          </select>
+              <ChevronDown
+                size={17}
+                className="search-category-chevron"
+              />
+            </button>
+
+            {showSearchCategories && (
+              <div className="search-category-dropdown" role="listbox">
+                <button
+                  type="button"
+                  className={`search-category-option ${
+                    !selectedCategory ? 'selected' : ''
+                  }`}
+                  onClick={() => handleCategorySelect('')}
+                >
+                  <span className="search-category-option-icon">
+                    <Menu size={17} />
+                  </span>
+
+                  <span className="search-category-option-name">
+                    Toutes les catégories
+                  </span>
+
+                  {!selectedCategory && <Check size={17} />}
+                </button>
+
+                <div className="search-category-divider" />
+
+                {categories.map((category) => {
+                  const Icon = categoryIcons[category.name] || Wrench
+                  const isSelected =
+                    String(selectedCategory) === String(category.id)
+
+                  return (
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={isSelected}
+                      key={category.id}
+                      className={`search-category-option ${
+                        isSelected ? 'selected' : ''
+                      }`}
+                      onClick={() => handleCategorySelect(category.id)}
+                    >
+                      <span className="search-category-option-icon">
+                        <Icon size={17} />
+                      </span>
+
+                      <span className="search-category-option-name">
+                        {category.name}
+                      </span>
+
+                      {isSelected && <Check size={17} />}
+                    </button>
+                  )
+                })}
+
+                {categories.length === 0 && (
+                  <p className="search-category-empty">
+                    Aucune catégorie disponible
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
 
           <input
             ref={searchInputRef}
@@ -360,30 +540,62 @@ function Header() {
           </button>
         </form>
 
-        <button
-          type="button"
-          className="hb"
-          aria-label="Compte et commandes"
-          onClick={() => navigate('/login')}
-        >
+        {/* Account */}
+        <div className="hb">
           <UserRound className="i" size={21} />
-          <span className="hb-copy">
-            Bonjour, identifiez-vous
-            <b>Compte et commandes</b>
-          </span>
-        </button>
 
+          <span className="hb-copy">
+            {user ? (
+              <>
+                Bienvenue, {user.first_name || user.name || 'Client'}
+                <b>Compte et commandes</b>
+              </>
+            ) : (
+              <>
+                Bonjour, identifiez-vous
+                <b>Compte et commandes</b>
+              </>
+            )}
+          </span>
+
+          {!user && (
+            <button
+              type="button"
+              className="account-login-btn"
+              onClick={() => navigate('/login')}
+              aria-label="Se connecter"
+            >
+              Se connecter
+            </button>
+          )}
+        </div>
+
+        {/* Déconnexion */}
+        {user && (
+          <button
+            type="button"
+            className="hb"
+            onClick={handleLogout}
+            title="Déconnexion"
+          >
+            <LogOut className="i" size={20} />
+            <span>Déconnexion</span>
+          </button>
+        )}
+
+        {/* Favorites */}
         <button
           type="button"
           className="hb"
-          aria-label="Favoris"
-          onClick={() => navigate('/favoris')}
+          aria-label={`Favoris : ${favoriteCount}`}
+          onClick={() => navigate('/favorites')}
         >
           <Heart className="i" size={21} />
           <span>Favoris</span>
-          <b className="n">0</b>
+          <b className="n">{favoriteCount}</b>
         </button>
 
+        {/* Cart */}
         <button
           type="button"
           className="hb"
@@ -396,11 +608,14 @@ function Header() {
         </button>
       </div>
 
+      {/* Navigation */}
       <div className="nw">
         <nav className="wrap nav" aria-label="Navigation principale">
+
+          {/* Toutes les catégories */}
           <button
             type="button"
-            className="all"
+            className={`all ${isAllCategoriesActive ? 'active' : ''}`}
             aria-expanded={showCategories}
             onClick={() => {
               setShowCategories((previous) => !previous)
@@ -414,25 +629,38 @@ function Header() {
             Toutes les catégories
           </button>
 
+          {/* Promotions */}
           <button
             type="button"
-            className="red"
-            onClick={() => navigate('/promotions')}
+            className={isPromotionsActive ? 'active' : ''}
+            onClick={() => {
+              setShowCategories(false)
+              navigate('/promotions')
+            }}
           >
             Promotions
           </button>
 
-          {categories.map((category) => (
-            <button
-              type="button"
-              key={category.id}
-              onClick={() => openCategory(category.id)}
-            >
-              {category.name}
-            </button>
-          ))}
+          {/* Catégories */}
+          {categories.map((category) => {
+            const isActive =
+              isCatalogueActive &&
+              String(activeNavCategoryId) === String(category.id)
+
+            return (
+              <button
+                type="button"
+                key={category.id}
+                className={isActive ? 'active' : ''}
+                onClick={() => openCategory(category.id)}
+              >
+                {category.name}
+              </button>
+            )
+          })}
         </nav>
 
+        {/* Mega Menu */}
         {showCategories && (
           <div
             className="mega-menu"
@@ -505,8 +733,7 @@ function Header() {
                         ),
                       )}
 
-                      {(subcategoriesData[activeCategory.name] ?? []).length ===
-                        0 && (
+                      {(subcategoriesData[activeCategory.name] ?? []).length === 0 && (
                         <p className="mega-empty">
                           Découvrez prochainement nos sous-catégories.
                         </p>
