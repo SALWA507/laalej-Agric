@@ -6,6 +6,7 @@ import {
   ShoppingCart,
   Tag,
   Heart,
+  Check,
 } from 'lucide-react'
 
 import api, { fetchProducts } from '../services/api'
@@ -18,6 +19,9 @@ function BestSellers() {
 
   const [favoriteIds, setFavoriteIds] = useState([])
   const [updatingFavorites, setUpdatingFavorites] = useState([])
+
+  const [updatingCart, setUpdatingCart] = useState([])
+  const [addedToCart, setAddedToCart] = useState([])
 
   const navigate = useNavigate()
 
@@ -34,14 +38,26 @@ function BestSellers() {
           per_page: 7,
         }
 
+        if (activeTab === 'new') {
+          params.latest = 1
+        }
+
         if (activeTab === 'promotions') {
           params.on_sale = 1
         }
 
         const response = await fetchProducts(params)
 
+        const result = Array.isArray(response)
+          ? response
+          : Array.isArray(response?.data)
+            ? response.data
+            : Array.isArray(response?.data?.data)
+              ? response.data.data
+              : []
+
         if (active) {
-          setProducts(response.data || [])
+          setProducts(result)
         }
       } catch (err) {
         console.error('Erreur chargement produits:', err)
@@ -64,7 +80,7 @@ function BestSellers() {
     }
   }, [activeTab])
 
-  // Charger les favoris de l'utilisateur connecté
+  // Charger les favoris
   useEffect(() => {
     let active = true
 
@@ -79,9 +95,13 @@ function BestSellers() {
       try {
         const response = await api.get('/favorites')
 
-        if (active) {
-          const favorites = response.data.data || []
+        const favorites = Array.isArray(response.data)
+          ? response.data
+          : Array.isArray(response.data?.data)
+            ? response.data.data
+            : []
 
+        if (active) {
           setFavoriteIds(
             favorites.map((product) => Number(product.id))
           )
@@ -123,9 +143,13 @@ function BestSellers() {
   // Calculer le prix après réduction
   const calculateDiscountedPrice = (product) => {
     const price = Number(product.price)
-    const discount = Number(product.discount_percentage)
 
-    if (!Number.isFinite(price) || !Number.isFinite(discount)) {
+    const discount = Math.min(
+      100,
+      Math.max(0, Number(product.discount_percentage) || 0)
+    )
+
+    if (!Number.isFinite(price)) {
       return 0
     }
 
@@ -134,60 +158,114 @@ function BestSellers() {
 
   // Ajouter ou supprimer un favori
   const handleFavorite = async (productId) => {
+    const id = Number(productId)
     const token = localStorage.getItem('auth_token')
 
-    // Si l'utilisateur n'est pas connecté
     if (!token) {
       navigate('/login')
       return
     }
 
-    // Éviter les clics multiples
-    if (updatingFavorites.includes(productId)) {
+    if (updatingFavorites.includes(id)) {
       return
     }
 
-    const isFavorite = favoriteIds.includes(Number(productId))
+    const isFavorite = favoriteIds.includes(id)
 
-    setUpdatingFavorites((previous) => [...previous, productId])
+    setUpdatingFavorites((previous) => [...previous, id])
 
     try {
       if (isFavorite) {
-        // Supprimer des favoris
-        await api.delete(`/favorites/${productId}`)
+        await api.delete(`/favorites/${id}`)
 
         setFavoriteIds((previous) =>
-          previous.filter((id) => id !== Number(productId))
+          previous.filter((favoriteId) => favoriteId !== id)
         )
       } else {
-        // Ajouter aux favoris
-        await api.post(`/favorites/${productId}`)
+        await api.post(`/favorites/${id}`)
 
         setFavoriteIds((previous) =>
-          previous.includes(Number(productId))
-            ? previous
-            : [...previous, Number(productId)]
+          previous.includes(id) ? previous : [...previous, id]
         )
       }
 
-      // Actualiser le compteur dans Header
       window.dispatchEvent(new Event('favorites-updated'))
-
     } catch (err) {
       console.error('Erreur modification favori:', err)
 
       if (err.response?.status === 401) {
         localStorage.removeItem('auth_token')
         localStorage.removeItem('auth_user')
-
         setFavoriteIds([])
         navigate('/login')
       } else {
-        alert('Impossible de modifier vos favoris. Réessayez.')
+        alert(
+          err.response?.data?.message ||
+          'Impossible de modifier vos favoris. Réessayez.'
+        )
       }
     } finally {
       setUpdatingFavorites((previous) =>
-        previous.filter((id) => id !== productId)
+        previous.filter((favoriteId) => favoriteId !== id)
+      )
+    }
+  }
+
+  // Ajouter un produit au panier
+  const handleAddToCart = async (product) => {
+    const id = Number(product.id)
+    const token = localStorage.getItem('auth_token')
+
+    if (!token) {
+      navigate('/login')
+      return
+    }
+
+    if (updatingCart.includes(id)) {
+      return
+    }
+
+    if (Number(product.stock) <= 0) {
+      alert('Ce produit est en rupture de stock.')
+      return
+    }
+
+    setUpdatingCart((previous) => [...previous, id])
+
+    try {
+      await api.post(`/cart/${id}`, {
+        quantity: 1,
+      })
+
+      window.dispatchEvent(new Event('cart-updated'))
+
+      setAddedToCart((previous) =>
+        previous.includes(id) ? previous : [...previous, id]
+      )
+
+      alert('Produit ajouté au panier avec succès !')
+
+      setTimeout(() => {
+        setAddedToCart((previous) =>
+          previous.filter((productId) => productId !== id)
+        )
+      }, 2000)
+    } catch (err) {
+      console.error('Erreur ajout panier:', err)
+
+      if (err.response?.status === 401) {
+        localStorage.removeItem('auth_token')
+        localStorage.removeItem('auth_user')
+        navigate('/login')
+      } else {
+        alert(
+          err.response?.data?.message ||
+          'Impossible d’ajouter ce produit au panier. Réessayez.'
+        )
+      }
+    } finally {
+      setUpdatingCart((previous) =>
+        previous.filter((productId) => productId !== id)
       )
     }
   }
@@ -196,69 +274,83 @@ function BestSellers() {
     <section className="best-sellers">
       <div className="wrap">
 
+        {/* Titre centré entre deux lignes */}
+        <div className="best-sellers-section-title">
+          <span></span>
+          <h2>Nos meilleures ventes</h2>
+          <span></span>
+        </div>
+
+        {/* Onglets + lien catalogue */}
         <div className="best-sellers-heading">
-          <div>
-            <span className="ey">Notre sélection</span>
-            <h2>Nos meilleures ventes</h2>
+
+          <div className="best-sellers-tabs">
+            <button
+              type="button"
+              className={activeTab === 'featured' ? 'active' : ''}
+              onClick={() => setActiveTab('featured')}
+            >
+              En vedette
+            </button>
+
+            <button
+              type="button"
+              className={activeTab === 'new' ? 'active' : ''}
+              onClick={() => setActiveTab('new')}
+            >
+              Nouveautés
+            </button>
+
+            <button
+              type="button"
+              className={activeTab === 'promotions' ? 'active' : ''}
+              onClick={() => setActiveTab('promotions')}
+            >
+              Promotions
+            </button>
           </div>
 
           <Link to="/catalogue" className="best-sellers-all">
             Voir tous les produits
             <ArrowRight size={17} />
           </Link>
+
         </div>
 
-        <div className="best-sellers-tabs">
-          <button
-            className={activeTab === 'featured' ? 'active' : ''}
-            onClick={() => setActiveTab('featured')}
-          >
-            En vedette
-          </button>
-
-          <button
-            className={activeTab === 'new' ? 'active' : ''}
-            onClick={() => setActiveTab('new')}
-          >
-            Nouveautés
-          </button>
-
-          <button
-            className={activeTab === 'promotions' ? 'active' : ''}
-            onClick={() => setActiveTab('promotions')}
-          >
-            Promotions
-          </button>
-        </div>
-
+        {/* Chargement */}
         {loading && (
           <p className="best-sellers-message">
             Chargement des produits...
           </p>
         )}
 
-        {error && (
+        {/* Erreur */}
+        {!loading && error && (
           <p className="best-sellers-message">
             Impossible de charger les produits.
           </p>
         )}
 
+        {/* Aucun produit */}
         {!loading && !error && products.length === 0 && (
           <p className="best-sellers-message">
             Aucun produit disponible pour le moment.
           </p>
         )}
 
+        {/* Liste des produits */}
         {!loading && !error && products.length > 0 && (
           <div className="best-sellers-grid">
             {products.map((product) => {
+              const id = Number(product.id)
+
               const discount = Math.min(
                 100,
                 Math.max(0, Number(product.discount_percentage) || 0)
               )
 
               const hasDiscount = discount > 0
-              const originalPrice = Number(product.price)
+              const originalPrice = Number(product.price) || 0
 
               const finalPrice = hasDiscount
                 ? calculateDiscountedPrice(product)
@@ -266,17 +358,15 @@ function BestSellers() {
 
               const saving = originalPrice - finalPrice
 
-              const isFavorite = favoriteIds.includes(
-                Number(product.id)
-              )
-
-              const isUpdating = updatingFavorites.includes(
-                product.id
-              )
+              const isFavorite = favoriteIds.includes(id)
+              const isUpdatingFavorite = updatingFavorites.includes(id)
+              const isUpdatingCart = updatingCart.includes(id)
+              const isAdded = addedToCart.includes(id)
 
               return (
-                <article className="product-card" key={product.id}>
+                <article className="product-card" key={id}>
 
+                  {/* Image produit */}
                   <div className="product-card-image">
 
                     {hasDiscount && (
@@ -291,29 +381,6 @@ function BestSellers() {
                       </div>
                     )}
 
-                    <button
-                      type="button"
-                      className="product-favorite-btn"
-                      onClick={() => handleFavorite(product.id)}
-                      disabled={isUpdating}
-                      aria-label={
-                        isFavorite
-                          ? 'Supprimer des favoris'
-                          : 'Ajouter aux favoris'
-                      }
-                      title={
-                        isFavorite
-                          ? 'Supprimer des favoris'
-                          : 'Ajouter aux favoris'
-                      }
-                    >
-                      <Heart
-                        size={20}
-                        fill={isFavorite ? '#dc2626' : 'none'}
-                        color={isFavorite ? '#dc2626' : 'currentColor'}
-                      />
-                    </button>
-
                     {product.image_url ? (
                       <img
                         src={product.image_url}
@@ -325,17 +392,27 @@ function BestSellers() {
                         Image non disponible
                       </span>
                     )}
-
                   </div>
 
+                  {/* Informations produit */}
                   <div className="product-card-content">
+
+                    <h3>{product.name}</h3>
 
                     <span className="product-card-brand">
                       {product.brand || 'Sans marque'}
                     </span>
 
-                    <h3>{product.name}</h3>
+                    {/* Note de démonstration */}
+                    <div
+                      className="product-card-rating"
+                      aria-label="Note de démonstration : 4 sur 5"
+                    >
+                      <span className="stars">★★★★☆</span>
+                      <span>(27)</span>
+                    </div>
 
+                    {/* Prix */}
                     <div className="product-card-price">
 
                       {hasDiscount && (
@@ -352,6 +429,7 @@ function BestSellers() {
 
                     </div>
 
+                    {/* Stock et boutons */}
                     <div className="product-card-footer">
 
                       <span className="product-stock">
@@ -360,16 +438,63 @@ function BestSellers() {
                           : 'Rupture de stock'}
                       </span>
 
-                      <Link
-                        to="/catalogue"
-                        className="product-cart-btn"
-                      >
-                        <ShoppingCart size={17} />
-                        Découvrir
-                      </Link>
+                      <div className="product-card-actions">
 
+                        {/* Bouton panier */}
+                        <button
+                          type="button"
+                          className="product-cart-btn"
+                          onClick={() => handleAddToCart(product)}
+                          disabled={
+                            isUpdatingCart || Number(product.stock) <= 0
+                          }
+                        >
+                          {isUpdatingCart ? (
+                            <>
+                              <ShoppingCart size={16} />
+                              Ajout...
+                            </>
+                          ) : isAdded ? (
+                            <>
+                              <Check size={16} />
+                              Ajouté
+                            </>
+                          ) : (
+                            <>
+                              <ShoppingCart size={16} />
+                              Ajouter au panier
+                            </>
+                          )}
+                        </button>
+
+                        {/* Bouton favori */}
+                        <button
+                          type="button"
+                          className={`product-favorite-btn-card ${
+                            isFavorite ? 'active' : ''
+                          }`}
+                          onClick={() => handleFavorite(id)}
+                          disabled={isUpdatingFavorite}
+                          aria-label={
+                            isFavorite
+                              ? 'Supprimer des favoris'
+                              : 'Ajouter aux favoris'
+                          }
+                          title={
+                            isFavorite
+                              ? 'Supprimer des favoris'
+                              : 'Ajouter aux favoris'
+                          }
+                        >
+                          <Heart
+                            size={19}
+                            fill={isFavorite ? '#e51d3f' : 'none'}
+                            color={isFavorite ? '#e51d3f' : 'currentColor'}
+                          />
+                        </button>
+
+                      </div>
                     </div>
-
                   </div>
                 </article>
               )

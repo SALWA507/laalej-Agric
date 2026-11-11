@@ -37,7 +37,9 @@ public function index(Request $request)
     if ($request->filled('category_id')) {
         $query->where('category_id', $request->input('category_id'));
     }
-
+if ($request->filled('subcategory')) {
+    $query->where('subcategory', $request->input('subcategory'));
+}
     if ($request->filled('min_price')) {
         $query->where('price', '>=', $request->input('min_price'));
     }

@@ -5,6 +5,7 @@ use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CategoryController;
 use App\Http\Controllers\Api\FavoriteController;
 use App\Http\Controllers\Api\ProductController;
+use App\Http\Controllers\Api\CartController;
 use App\Models\Product;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
@@ -82,6 +83,23 @@ Route::middleware('auth:sanctum')->group(function () {
 
     // Supprimer un produit des favoris
     Route::delete('/favorites/{product}', [FavoriteController::class, 'destroy']);
+
+
+    // ======================================
+    // PANIER DU CLIENT
+    // ======================================
+
+    // Afficher le panier
+    Route::get('/cart', [CartController::class, 'index']);
+
+    // Ajouter un produit au panier
+    Route::post('/cart/{product}', [CartController::class, 'store']);
+
+    // Modifier la quantité
+    Route::put('/cart/{product}', [CartController::class, 'update']);
+
+    // Supprimer un produit du panier
+    Route::delete('/cart/{product}', [CartController::class, 'destroy']);
 
 
     // ======================================

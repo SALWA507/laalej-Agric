@@ -152,6 +152,7 @@ function Header() {
   const [activeCategory, setActiveCategory] = useState(null)
 
   const [favoriteCount, setFavoriteCount] = useState(0)
+  const [cartCount, setCartCount] = useState(0)
 
   // Utilisateur connecté
   const [user, setUser] = useState(() => {
@@ -273,8 +274,57 @@ function Header() {
       active = false
       window.removeEventListener(
         'favorites-updated',
-        handleFavoritesUpdated
+        handleFavoritesUpdated,
       )
+    }
+  }, [user, location.pathname])
+
+  // Charger le nombre d'articles du panier depuis Laravel
+  useEffect(() => {
+    let active = true
+
+    const loadCartCount = async () => {
+      const token = localStorage.getItem('auth_token')
+
+      if (!token) {
+        if (active) {
+          setCartCount(0)
+        }
+        return
+      }
+
+      try {
+        const response = await api.get('/cart')
+
+        if (active) {
+          setCartCount(Number(response.data.total_quantity) || 0)
+        }
+      } catch (error) {
+        console.error('Erreur chargement compteur panier:', error)
+
+        if (active) {
+          setCartCount(0)
+        }
+
+        if (error.response?.status === 401) {
+          localStorage.removeItem('auth_token')
+          localStorage.removeItem('auth_user')
+          setUser(null)
+        }
+      }
+    }
+
+    loadCartCount()
+
+    const handleCartUpdated = () => {
+      loadCartCount()
+    }
+
+    window.addEventListener('cart-updated', handleCartUpdated)
+
+    return () => {
+      active = false
+      window.removeEventListener('cart-updated', handleCartUpdated)
     }
   }, [user, location.pathname])
 
@@ -290,6 +340,7 @@ function Header() {
 
       setUser(null)
       setFavoriteCount(0)
+      setCartCount(0)
 
       navigate('/')
     }
@@ -338,7 +389,7 @@ function Header() {
   // Construire les paramètres de recherche
   function buildSearchParams(
     categoryId = selectedCategory,
-    query = searchInput
+    query = searchInput,
   ) {
     const searchParams = new URLSearchParams()
 
@@ -599,12 +650,12 @@ function Header() {
         <button
           type="button"
           className="hb"
-          aria-label="Panier"
+          aria-label={`Panier : ${cartCount} articles`}
           onClick={() => navigate('/panier')}
         >
           <ShoppingCart className="i" size={21} />
           <span>Panier</span>
-          <b className="n">0</b>
+          <b className="n">{cartCount}</b>
         </button>
       </div>
 

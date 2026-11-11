@@ -1,7 +1,7 @@
 
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Mail, Lock, Eye, EyeOff, ArrowRight } from 'lucide-react'
+import { Mail, Lock, Eye, EyeOff } from 'lucide-react'
 import { loginUser } from '../services/api'
 
 function Login() {
@@ -17,10 +17,7 @@ function Login() {
   const [error, setError] = useState('')
 
   const handleChange = (e) => {
-    setForm({
-      ...form,
-      [e.target.name]: e.target.value,
-    })
+    setForm({ ...form, [e.target.name]: e.target.value })
   }
 
   const handleSubmit = async (e) => {
@@ -33,13 +30,12 @@ function Login() {
       navigate('/', { replace: true })
     } catch (err) {
       const message = err.response?.data?.message
-
-      const validationErrors = err.response?.data?.errors
-      const firstError = validationErrors
-        ? Object.values(validationErrors)[0]?.[0]
+      const errors = err.response?.data?.errors
+      const firstError = errors
+        ? Object.values(errors)[0]?.[0]
         : null
 
-      setError(firstError || message || 'Une erreur est survenue. Réessayez.')
+      setError(firstError || message || 'Une erreur est survenue.')
     } finally {
       setLoading(false)
     }
@@ -47,31 +43,26 @@ function Login() {
 
   return (
     <main className="auth-page">
-      <div className="auth-card">
+      <div className="auth-content">
+        <h1>Connexion</h1>
 
-        <Link to="/" className="auth-back">
-          <ArrowRight size={16} />
-          Retour à l'accueil
-        </Link>
-
-        <div className="auth-heading">
-          <span className="auth-eyebrow">LAALEJ AGRICOLE</span>
-          <h1>Bienvenue !</h1>
-          <p>Connectez-vous à votre compte pour continuer.</p>
-        </div>
+        <p className="auth-description">
+          Accédez à vos commandes et à vos informations.
+        </p>
 
         <form onSubmit={handleSubmit} className="auth-form">
 
           <div className="auth-field">
-            <label htmlFor="email">Adresse e-mail</label>
+            <label htmlFor="email">Email</label>
 
             <div className="auth-input-wrapper">
-              <Mail size={19} />
+              <Mail size={17} />
+
               <input
                 id="email"
                 type="email"
                 name="email"
-                placeholder="exemple@email.com"
+                placeholder="Votre adresse email"
                 value={form.email}
                 onChange={handleChange}
                 required
@@ -83,7 +74,8 @@ function Login() {
             <label htmlFor="password">Mot de passe</label>
 
             <div className="auth-input-wrapper">
-              <Lock size={19} />
+              <Lock size={17} />
+
               <input
                 id="password"
                 type={showPassword ? 'text' : 'password'}
@@ -98,16 +90,15 @@ function Login() {
                 type="button"
                 className="auth-password-toggle"
                 onClick={() => setShowPassword(!showPassword)}
-                aria-label="Afficher ou masquer le mot de passe"
               >
-                {showPassword ? <EyeOff size={19} /> : <Eye size={19} />}
+                {showPassword
+                  ? <EyeOff size={17} />
+                  : <Eye size={17} />}
               </button>
             </div>
           </div>
 
-          {error && (
-            <p className="auth-error">{error}</p>
-          )}
+          {error && <p className="auth-error">{error}</p>}
 
           <button
             type="submit"
@@ -116,15 +107,12 @@ function Login() {
           >
             {loading ? 'Connexion...' : 'Se connecter'}
           </button>
-
         </form>
 
         <p className="auth-register">
-          Vous n'avez pas encore de compte ?
-          {' '}
+          Nouveau chez Laalej ?{' '}
           <Link to="/register">Créer un compte</Link>
         </p>
-
       </div>
     </main>
   )

@@ -1,3 +1,4 @@
+
 import { Link } from 'react-router-dom'
 import pict1 from '../assets/hero/pict1.jpg'
 import pict2 from '../assets/hero/pict2.jpg'
@@ -7,7 +8,10 @@ function HomeCategories() {
     <section className="home-categories">
       <div className="wrap home-categories-grid">
 
-        <Link to="/catalogue" className="home-category home-category-dark">
+        <Link
+          to="/catalogue?category_id=4"
+          className="home-category home-category-dark"
+        >
           <img
             src={pict1}
             alt="Irrigation et pompage"
@@ -25,7 +29,10 @@ function HomeCategories() {
           </div>
         </Link>
 
-        <Link to="/catalogue" className="home-category home-category-light">
+        <Link
+          to="/catalogue?category_id=5"
+          className="home-category home-category-light"
+        >
           <img
             src={pict2}
             alt="Pièces industrielles"

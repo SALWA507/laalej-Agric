@@ -49,7 +49,7 @@ function BrandNames() {
       <div className="wrap">
         <div className="brand-names-heading">
           <h2>Nos marques partenaires</h2>
-          <p>Les grandes marques à votre service.</p>
+          
         </div>
 
         <div className="brand-names-list">

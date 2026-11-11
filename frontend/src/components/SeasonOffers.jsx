@@ -5,7 +5,7 @@ import {
   Tag,
   BatteryCharging,
   Cog,
-  Droplets
+  Droplets,
 } from 'lucide-react'
 
 function SeasonOffers() {
@@ -14,9 +14,7 @@ function SeasonOffers() {
       <div className="wrap">
         <div className="season-offers-banner">
 
-          {/* Texte des offres */}
           <div className="season-offers-content">
-
             <div className="season-offers-label">
               <Tag size={17} />
               <span>Offres de la saison</span>
@@ -32,16 +30,16 @@ function SeasonOffers() {
               Batteries, pompes, courroies et plus encore.
             </p>
 
-            <Link to="/promotions" className="season-offers-button">
-  Voir les offres
-  <ArrowRight size={19} />
-</Link>
-
+            <Link
+              to="/promotions"
+              className="season-offers-button"
+            >
+              Voir les offres
+              <ArrowRight size={19} />
+            </Link>
           </div>
 
-          {/* Icônes des produits */}
           <div className="season-offers-visual">
-
             <div className="season-icon-card">
               <BatteryCharging size={55} strokeWidth={1.5} />
             </div>
@@ -57,7 +55,6 @@ function SeasonOffers() {
             <div className="season-discount">
               -20%
             </div>
-
           </div>
 
         </div>

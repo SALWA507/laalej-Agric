@@ -1,17 +1,37 @@
+
 import { Link } from 'react-router-dom'
-import heroImage from '../assets/hero/laalej-hero.jpg'
+
 import HomeCategories from './HomeCategories'
 import SeasonOffers from './SeasonOffers'
 import CategoryExplorer from './CategoryExplorer'
 import BrandNames from './BrandNames'
 import BestSellers from './BestSellers'
+
+const heroProducts = [
+  {
+    name: 'Pneu Michelin',
+    image: 'http://127.0.0.1:8000/storage/products/pneu-michelin.png',
+  },
+  {
+    name: 'Pompe Irritec',
+    image: 'http://127.0.0.1:8000/storage/products/pompe-irritec.png',
+  },
+  {
+    name: 'Roulement SKF',
+    image: 'http://127.0.0.1:8000/storage/products/roulement-skf.png',
+  },
+]
+
 function Hero() {
   return (
     <>
       <section className="hero">
-        <div className="wrap hero-grid">
+        <div className="wrap">
+
           <div className="hero-copy">
-            <div className="ey">Pièces de rechange mécaniques</div>
+            <span className="ey">
+              Pièces de rechange mécaniques
+            </span>
 
             <h1>
               Chaque pièce.
@@ -20,8 +40,9 @@ function Hero() {
             </h1>
 
             <p>
-              Plus de 25 000 références agricoles, industrielles et automobiles,
-              des plus grandes marques, expédiées partout au Maroc.
+              Plus de 25 000 références agricoles, industrielles et
+              automobiles, des plus grandes marques, expédiées partout
+              au Maroc.
             </p>
 
             <div className="ln">
@@ -29,18 +50,24 @@ function Hero() {
                 Découvrir le catalogue
               </Link>
 
-              <button type="button" className="l">
+              <Link to="/promotions" className="l">
                 Voir les promotions ›
-              </button>
+              </Link>
             </div>
           </div>
 
-          <div className="hero-media">
-            <img
-              src={heroImage}
-              alt="Pièces mécaniques et pièces de rechange"
-            />
+          <div className="hero-products">
+            {heroProducts.map((product) => (
+              <div className="hero-product" key={product.name}>
+                <img
+                  src={product.image}
+                  alt={product.name}
+                  loading="eager"
+                />
+              </div>
+            ))}
           </div>
+
         </div>
       </section>
 

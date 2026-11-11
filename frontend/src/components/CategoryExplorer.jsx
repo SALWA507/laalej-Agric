@@ -1,8 +1,31 @@
 
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowRight } from 'lucide-react'
+import {
+  Wheat,
+  Tractor,
+  Droplets,
+  Factory,
+  Wrench,
+  CarFront,
+} from 'lucide-react'
+
 import { fetchCategories } from '../services/api'
+
+function getCategoryIcon(categoryName = '') {
+  const name = categoryName.toLowerCase()
+
+  if (name.includes('pièces agricoles')) return Wheat
+  if (name.includes('machinisme')) return Tractor
+  if (name.includes('irrigation') || name.includes('pompage')) {
+    return Droplets
+  }
+  if (name.includes('industrielles')) return Factory
+  if (name.includes('droguerie')) return Wrench
+  if (name.includes('auto')) return CarFront
+
+  return Factory
+}
 
 function CategoryExplorer() {
   const [categories, setCategories] = useState([])
@@ -12,10 +35,15 @@ function CategoryExplorer() {
   useEffect(() => {
     const loadCategories = async () => {
       try {
-       const data = await fetchCategories()
-console.log('Categories API:', data)
-console.log('First image URL:', data[0].image_url)
-setCategories(data)
+        const data = await fetchCategories()
+
+        setCategories(
+          Array.isArray(data)
+            ? data
+            : Array.isArray(data?.data)
+              ? data.data
+              : []
+        )
       } catch (err) {
         console.error('Erreur chargement catégories:', err)
         setError(true)
@@ -37,43 +65,39 @@ setCategories(data)
           <span></span>
         </div>
 
-        {loading && <p>Chargement des catégories...</p>}
+        {loading && (
+          <p className="category-explorer-message">
+            Chargement des catégories...
+          </p>
+        )}
 
         {error && (
-          <p>Impossible de charger les catégories.</p>
+          <p className="category-explorer-message">
+            Impossible de charger les catégories.
+          </p>
         )}
 
         {!loading && !error && (
           <div className="category-explorer-grid">
-            {categories.map((category) => (
-              <Link
-                to={`/catalogue?category=${category.slug}`}
-                className="category-explorer-card"
-                key={category.id}
-              >
-                <div className="category-explorer-image">
-                  <img
-                    src={category.image_url}
-                    alt={category.name}
-                    loading="lazy"
+            {categories.map((category) => {
+              const Icon = getCategoryIcon(category.name)
+
+              return (
+                <Link
+                  to={`/catalogue?category_id=${category.id}`}
+                  className="category-explorer-card"
+                  key={category.id}
+                >
+                  <Icon
+                    className="category-explorer-icon"
+                    size={35}
+                    strokeWidth={1.8}
                   />
-                </div>
 
-                <div className="category-explorer-content">
                   <h3>{category.name}</h3>
-
-                  <p>
-                    {category.description ||
-                      'Découvrez nos produits dans cette catégorie.'}
-                  </p>
-
-                  <span className="category-explorer-link">
-                    Découvrir
-                    <ArrowRight size={17} />
-                  </span>
-                </div>
-              </Link>
-            ))}
+                </Link>
+              )
+            })}
           </div>
         )}
 

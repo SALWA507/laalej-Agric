@@ -2,13 +2,12 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import {
-  UserRound,
-  Phone,
+  User,
   Mail,
+  Phone,
   Lock,
   Eye,
   EyeOff,
-  ArrowRight,
 } from 'lucide-react'
 import { registerUser } from '../services/api'
 
@@ -46,28 +45,23 @@ function Register() {
     }
 
     if (form.password !== form.password_confirmation) {
-      setError('Les deux mots de passe ne correspondent pas.')
+      setError('Les mots de passe ne correspondent pas.')
       return
     }
 
+    setLoading(true)
+
     try {
-      setLoading(true)
-
       await registerUser(form)
-
-      navigate('/', { replace: true })
+      navigate('/login', { replace: true })
     } catch (err) {
-      const validationErrors = err.response?.data?.errors
-
-      const firstError = validationErrors
-        ? Object.values(validationErrors)[0]?.[0]
+      const message = err.response?.data?.message
+      const errors = err.response?.data?.errors
+      const firstError = errors
+        ? Object.values(errors)[0]?.[0]
         : null
 
-      setError(
-        firstError ||
-          err.response?.data?.message ||
-          'Une erreur est survenue. Réessayez.'
-      )
+      setError(firstError || message || 'Une erreur est survenue.')
     } finally {
       setLoading(false)
     }
@@ -75,81 +69,58 @@ function Register() {
 
   return (
     <main className="auth-page">
-      <div className="auth-card">
+      <div className="auth-content register-content">
 
-        <Link to="/" className="auth-back">
-          <ArrowRight size={16} />
-          Retour à l'accueil
-        </Link>
+        <h1>Créer un compte</h1>
 
-        <div className="auth-heading">
-          <span className="auth-eyebrow">LAALEJ AGRICOLE</span>
-
-          <h1>Créer un compte</h1>
-
-          <p>
-            Suivez vos commandes et commandez plus vite.
-          </p>
-        </div>
+        <p className="auth-description">
+          Suivez vos commandes et commandez plus vite.
+        </p>
 
         <form onSubmit={handleSubmit} className="auth-form">
 
-          {/* Prénom */}
-          <div className="auth-field">
-            <label htmlFor="first_name">
-              Prénom
-            </label>
+          <div className="register-name-row">
+            <div className="auth-field">
+              <label htmlFor="first_name">Prénom</label>
+              <div className="auth-input-wrapper">
+                <User size={17} />
+                <input
+                  id="first_name"
+                  name="first_name"
+                  type="text"
+                  placeholder="Votre prénom"
+                  value={form.first_name}
+                  onChange={handleChange}
+                  required
+                />
+              </div>
+            </div>
 
-            <div className="auth-input-wrapper">
-              <UserRound size={19} />
-
-              <input
-                id="first_name"
-                type="text"
-                name="first_name"
-                placeholder="Votre prénom"
-                value={form.first_name}
-                onChange={handleChange}
-                required
-              />
+            <div className="auth-field">
+              <label htmlFor="last_name">Nom</label>
+              <div className="auth-input-wrapper">
+                <input
+                  id="last_name"
+                  name="last_name"
+                  type="text"
+                  placeholder="Votre nom"
+                  value={form.last_name}
+                  onChange={handleChange}
+                  required
+                />
+              </div>
             </div>
           </div>
 
-          {/* Nom */}
           <div className="auth-field">
-            <label htmlFor="last_name">
-              Nom
-            </label>
-
+            <label htmlFor="register-email">Email</label>
             <div className="auth-input-wrapper">
-              <UserRound size={19} />
-
-              <input
-                id="last_name"
-                type="text"
-                name="last_name"
-                placeholder="Votre nom"
-                value={form.last_name}
-                onChange={handleChange}
-                required
-              />
-            </div>
-          </div>
-
-          {/* Email */}
-          <div className="auth-field">
-            <label htmlFor="register-email">
-              Email
-            </label>
-
-            <div className="auth-input-wrapper">
-              <Mail size={19} />
-
+              <Mail size={17} />
               <input
                 id="register-email"
-                type="email"
                 name="email"
-                placeholder="exemple@email.com"
+                type="email"
+                placeholder="Votre adresse email"
                 value={form.email}
                 onChange={handleChange}
                 required
@@ -157,20 +128,15 @@ function Register() {
             </div>
           </div>
 
-          {/* Téléphone */}
           <div className="auth-field">
-            <label htmlFor="phone">
-              Téléphone
-            </label>
-
+            <label htmlFor="phone">Téléphone</label>
             <div className="auth-input-wrapper">
-              <Phone size={19} />
-
+              <Phone size={17} />
               <input
                 id="phone"
-                type="tel"
                 name="phone"
-                placeholder="06 XX XX XX XX"
+                type="tel"
+                placeholder="Votre numéro de téléphone"
                 value={form.phone}
                 onChange={handleChange}
                 required
@@ -178,108 +144,76 @@ function Register() {
             </div>
           </div>
 
-          {/* Mot de passe */}
           <div className="auth-field">
             <label htmlFor="register-password">
               Mot de passe (6 caractères min.)
             </label>
-
             <div className="auth-input-wrapper">
-              <Lock size={19} />
-
+              <Lock size={17} />
               <input
                 id="register-password"
-                type={showPassword ? 'text' : 'password'}
                 name="password"
-                placeholder="Minimum 6 caractères"
+                type={showPassword ? 'text' : 'password'}
+                placeholder="Votre mot de passe"
+                minLength={6}
                 value={form.password}
                 onChange={handleChange}
-                minLength={6}
                 required
               />
-
               <button
                 type="button"
                 className="auth-password-toggle"
                 onClick={() => setShowPassword(!showPassword)}
-                aria-label={
-                  showPassword
-                    ? 'Masquer le mot de passe'
-                    : 'Afficher le mot de passe'
-                }
+                aria-label="Afficher ou masquer le mot de passe"
               >
-                {showPassword ? (
-                  <EyeOff size={19} />
-                ) : (
-                  <Eye size={19} />
-                )}
+                {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
               </button>
             </div>
           </div>
 
-          {/* Confirmation */}
           <div className="auth-field">
-            <label htmlFor="password-confirmation">
+            <label htmlFor="password_confirmation">
               Confirmer le mot de passe
             </label>
-
             <div className="auth-input-wrapper">
-              <Lock size={19} />
-
+              <Lock size={17} />
               <input
-                id="password-confirmation"
-                type={showConfirmation ? 'text' : 'password'}
+                id="password_confirmation"
                 name="password_confirmation"
+                type={showConfirmation ? 'text' : 'password'}
                 placeholder="Confirmez votre mot de passe"
                 value={form.password_confirmation}
                 onChange={handleChange}
                 required
               />
-
               <button
                 type="button"
                 className="auth-password-toggle"
-                onClick={() =>
-                  setShowConfirmation(!showConfirmation)
-                }
-                aria-label={
-                  showConfirmation
-                    ? 'Masquer la confirmation'
-                    : 'Afficher la confirmation'
-                }
+                onClick={() => setShowConfirmation(!showConfirmation)}
+                aria-label="Afficher ou masquer la confirmation"
               >
-                {showConfirmation ? (
-                  <EyeOff size={19} />
-                ) : (
-                  <Eye size={19} />
-                )}
+                {showConfirmation
+                  ? <EyeOff size={17} />
+                  : <Eye size={17} />}
               </button>
             </div>
           </div>
 
-          {error && (
-            <p className="auth-error">
-              {error}
-            </p>
-          )}
+          {error && <p className="auth-error">{error}</p>}
 
           <button
             type="submit"
             className="auth-submit"
             disabled={loading}
           >
-            {loading
-              ? 'Création du compte...'
-              : 'Créer mon compte'}
+            {loading ? 'Création...' : 'Créer mon compte'}
           </button>
 
         </form>
 
         <p className="auth-register">
           Déjà client ?{' '}
-          <Link to="/login">
-            Se connecter
-          </Link>
+          <Link to="/login">Se connecter</Link>
         </p>
 
       </div>
