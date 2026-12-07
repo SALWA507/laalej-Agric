@@ -15,7 +15,6 @@ class CartController extends Controller
         $price = (float) $product->price;
         $discount = (float) ($product->discount_percentage ?? 0);
 
-        // Limiter la réduction entre 0 et 100
         $discount = max(0, min(100, $discount));
 
         return round($price - ($price * $discount / 100), 2);
@@ -29,9 +28,8 @@ class CartController extends Controller
             ->latest()
             ->get();
 
-        // Ajouter les prix calculés à chaque article
         foreach ($cartItems as $item) {
-            if (!$item->product) {
+            if (! $item->product) {
                 continue;
             }
 
@@ -53,10 +51,7 @@ class CartController extends Controller
         return response()->json([
             'data' => $cartItems,
             'total_quantity' => $cartItems->sum('quantity'),
-            'subtotal' => round(
-                $cartItems->sum('line_total'),
-                2
-            ),
+            'subtotal' => round($cartItems->sum('line_total'), 2),
         ]);
     }
 
@@ -67,7 +62,7 @@ class CartController extends Controller
             'quantity' => ['nullable', 'integer', 'min:1'],
         ]);
 
-        if (!$product->is_active) {
+        if (! $product->is_active) {
             return response()->json([
                 'message' => 'Ce produit n’est pas disponible.',
             ], 422);
@@ -104,6 +99,12 @@ class CartController extends Controller
             'quantity' => ['required', 'integer', 'min:1'],
         ]);
 
+        if (! $product->is_active) {
+            return response()->json([
+                'message' => 'Ce produit n’est pas disponible.',
+            ], 422);
+        }
+
         if ($validated['quantity'] > $product->stock) {
             return response()->json([
                 'message' => 'Stock insuffisant.',
@@ -114,7 +115,7 @@ class CartController extends Controller
             ->where('product_id', $product->id)
             ->first();
 
-        if (!$cartItem) {
+        if (! $cartItem) {
             return response()->json([
                 'message' => 'Produit introuvable dans le panier.',
             ], 404);
@@ -137,7 +138,7 @@ class CartController extends Controller
             ->where('product_id', $product->id)
             ->delete();
 
-        if (!$deleted) {
+        if (! $deleted) {
             return response()->json([
                 'message' => 'Produit introuvable dans le panier.',
             ], 404);
