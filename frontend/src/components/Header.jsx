@@ -18,7 +18,6 @@ import {
   Heart,
   ShoppingCart,
   Wrench,
-  LogOut,
 } from 'lucide-react'
 
 import api, { fetchCategories } from '../services/api'
@@ -150,6 +149,7 @@ function Header() {
   const [showSearchCategories, setShowSearchCategories] = useState(false)
   const [showCategories, setShowCategories] = useState(false)
   const [activeCategory, setActiveCategory] = useState(null)
+  const [activeMenu, setActiveMenu] = useState('')
 
   const [favoriteCount, setFavoriteCount] = useState(0)
   const [cartCount, setCartCount] = useState(0)
@@ -162,6 +162,15 @@ function Header() {
       return null
     }
   })
+
+  // Nom et initiales de l'utilisateur connecté
+  const userFirstName =
+    user?.first_name ||
+    user?.name?.trim()?.split(/\s+/)[0] ||
+    user?.email?.split('@')[0] ||
+    'Mon compte'
+
+  const userInitial = userFirstName.trim().charAt(0).toUpperCase() || 'U'
 
   const params = new URLSearchParams(location.search)
 
@@ -328,24 +337,6 @@ function Header() {
     }
   }, [user, location.pathname])
 
-  // Déconnexion
-  async function handleLogout() {
-    try {
-      await api.post('/logout')
-    } catch (error) {
-      console.error('Erreur déconnexion:', error)
-    } finally {
-      localStorage.removeItem('auth_token')
-      localStorage.removeItem('auth_user')
-
-      setUser(null)
-      setFavoriteCount(0)
-      setCartCount(0)
-
-      navigate('/')
-    }
-  }
-
   // Fermer le dropdown en cliquant à l'extérieur
   useEffect(() => {
     function handleClickOutside(event) {
@@ -384,6 +375,7 @@ function Header() {
 
     setShowCategories(false)
     setShowSearchCategories(false)
+    setActiveMenu('')
   }, [location.pathname, location.search])
 
   // Construire les paramètres de recherche
@@ -483,6 +475,24 @@ function Header() {
     setShowSearchCategories(false)
 
     navigate(`/catalogue?${searchParams.toString()}`)
+  }
+
+  // Ouvrir le Mega Menu au survol de la navigation
+  function openMegaMenu(menuType, category = null) {
+    setShowCategories(true)
+    setActiveMenu(menuType)
+
+    if (category) {
+      setActiveCategory(category)
+    } else if (categories.length > 0) {
+      setActiveCategory((current) => current ?? categories[0])
+    }
+  }
+
+  // Fermer le Mega Menu lorsque la souris quitte toute la navigation
+  function closeMegaMenu() {
+    setShowCategories(false)
+    setActiveMenu('')
   }
 
   return (
@@ -591,48 +601,57 @@ function Header() {
           </button>
         </form>
 
-        {/* Account */}
-        <div className="hb">
-          <UserRound className="i" size={21} />
-
-          <span className="hb-copy">
-            {user ? (
-              <>
-                Bienvenue, {user.first_name || user.name || 'Client'}
-                <b>Compte et commandes</b>
-              </>
-            ) : (
-              <>
+        {/* Compte client : affichage adapté à l'état de connexion */}
+        <div
+          className="hb account-area"
+          role="button"
+          tabIndex={0}
+          onClick={() => navigate(user ? '/mon-compte' : '/login')}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault()
+              navigate(user ? '/mon-compte' : '/login')
+            }
+          }}
+          aria-label="Compte et commandes"
+        >
+          {user ? null : (
+            <>
+              <UserRound className="i" size={21} />
+              <span className="hb-copy">
                 Bonjour, identifiez-vous
                 <b>Compte et commandes</b>
-              </>
-            )}
-          </span>
+              </span>
+            </>
+          )}
 
-          {!user && (
+          {user ? (
+            <button
+              type="button"
+              className="account-avatar"
+              onClick={(event) => {
+                event.stopPropagation()
+                navigate('/mon-compte')
+              }}
+              aria-label={`Ouvrir le compte de ${userFirstName}`}
+              title={userFirstName}
+            >
+              {userInitial}
+            </button>
+          ) : (
             <button
               type="button"
               className="account-login-btn"
-              onClick={() => navigate('/login')}
+              onClick={(event) => {
+                event.stopPropagation()
+                navigate('/login')
+              }}
               aria-label="Se connecter"
             >
               Se connecter
             </button>
           )}
         </div>
-
-        {/* Déconnexion */}
-        {user && (
-          <button
-            type="button"
-            className="hb"
-            onClick={handleLogout}
-            title="Déconnexion"
-          >
-            <LogOut className="i" size={20} />
-            <span>Déconnexion</span>
-          </button>
-        )}
 
         {/* Favorites */}
         <button
@@ -660,19 +679,24 @@ function Header() {
       </div>
 
       {/* Navigation */}
-      <div className="nw">
+      <div
+        className="nw"
+        onMouseLeave={closeMegaMenu}
+      >
         <nav className="wrap nav" aria-label="Navigation principale">
-
           {/* Toutes les catégories */}
           <button
             type="button"
             className={`all ${isAllCategoriesActive ? 'active' : ''}`}
             aria-expanded={showCategories}
+            aria-haspopup="true"
+            onMouseEnter={() => openMegaMenu('all')}
+            onFocus={() => openMegaMenu('all')}
             onClick={() => {
-              setShowCategories((previous) => !previous)
-
-              if (categories.length > 0) {
-                setActiveCategory((current) => current ?? categories[0])
+              if (showCategories && activeMenu === 'all') {
+                closeMegaMenu()
+              } else {
+                openMegaMenu('all')
               }
             }}
           >
@@ -684,8 +708,11 @@ function Header() {
           <button
             type="button"
             className={isPromotionsActive ? 'active' : ''}
+            aria-expanded={showCategories && activeMenu === 'promotions'}
+            onMouseEnter={() => openMegaMenu('promotions')}
+            onFocus={() => openMegaMenu('promotions')}
             onClick={() => {
-              setShowCategories(false)
+              closeMegaMenu()
               navigate('/promotions')
             }}
           >
@@ -703,6 +730,16 @@ function Header() {
                 type="button"
                 key={category.id}
                 className={isActive ? 'active' : ''}
+                aria-expanded={
+                  showCategories &&
+                  activeMenu === String(category.id)
+                }
+                onMouseEnter={() =>
+                  openMegaMenu(String(category.id), category)
+                }
+                onFocus={() =>
+                  openMegaMenu(String(category.id), category)
+                }
                 onClick={() => openCategory(category.id)}
               >
                 {category.name}
@@ -715,7 +752,7 @@ function Header() {
         {showCategories && (
           <div
             className="mega-menu"
-            onMouseLeave={() => setShowCategories(false)}
+            onMouseEnter={() => setShowCategories(true)}
           >
             <div className="mega-menu-content">
               <div className="mega-sidebar">
@@ -750,9 +787,18 @@ function Header() {
                       <button
                         type="button"
                         className="mega-view-all"
-                        onClick={() => openCategory(activeCategory.id)}
+                        onClick={() => {
+                          if (activeMenu === 'promotions') {
+                            closeMegaMenu()
+                            navigate('/promotions')
+                          } else {
+                            openCategory(activeCategory.id)
+                          }
+                        }}
                       >
-                        Voir toute la catégorie
+                        {activeMenu === 'promotions'
+                          ? 'Voir les promotions'
+                          : 'Voir toute la catégorie'}
                         <ChevronRight size={16} />
                       </button>
                     </div>

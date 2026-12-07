@@ -19,6 +19,10 @@ api.interceptors.request.use((config) => {
   return config
 })
 
+// ==========================================
+// AUTHENTIFICATION
+// ==========================================
+
 export async function loginUser(credentials) {
   const response = await api.post('/login', credentials)
 
@@ -36,6 +40,10 @@ export async function registerUser(userData) {
 
   return response.data
 }
+
+// ==========================================
+// PRODUITS
+// ==========================================
 
 export async function fetchProducts(params = {}) {
   const response = await api.get('/products', { params })
@@ -59,6 +67,34 @@ export async function fetchPromotions() {
 
 export async function fetchBrands() {
   const response = await api.get('/brands')
+  return response.data
+}
+
+// ==========================================
+// ÉQUIPEMENTS AGRICOLES
+// ==========================================
+
+// Récupérer les équipements du client connecté
+export async function fetchEquipments() {
+  const response = await api.get('/equipments')
+  return response.data
+}
+
+// Ajouter un équipement
+export async function createEquipment(equipmentData) {
+  const response = await api.post('/equipments', equipmentData)
+  return response.data
+}
+
+// Modifier un équipement
+export async function updateEquipment(id, equipmentData) {
+  const response = await api.put(`/equipments/${id}`, equipmentData)
+  return response.data
+}
+
+// Supprimer un équipement
+export async function deleteEquipment(id) {
+  const response = await api.delete(`/equipments/${id}`)
   return response.data
 }
 

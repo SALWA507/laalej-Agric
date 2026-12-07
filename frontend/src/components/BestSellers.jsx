@@ -19,13 +19,12 @@ function BestSellers() {
 
   const [favoriteIds, setFavoriteIds] = useState([])
   const [updatingFavorites, setUpdatingFavorites] = useState([])
-
   const [updatingCart, setUpdatingCart] = useState([])
   const [addedToCart, setAddedToCart] = useState([])
 
   const navigate = useNavigate()
 
-  // Charger les produits
+  // Récupérer les produits selon l'onglet sélectionné
   useEffect(() => {
     let active = true
 
@@ -56,8 +55,41 @@ function BestSellers() {
               ? response.data.data
               : []
 
+        let finalProducts = [...result]
+
+        // Ajouter PNEU-001 uniquement dans En vedette
+        if (activeTab === 'featured') {
+          const pneuResponse = await fetchProducts({
+            search: 'PNEU-001',
+            per_page: 10,
+          })
+
+          const pneuResults = Array.isArray(pneuResponse)
+            ? pneuResponse
+            : Array.isArray(pneuResponse?.data)
+              ? pneuResponse.data
+              : Array.isArray(pneuResponse?.data?.data)
+                ? pneuResponse.data.data
+                : []
+
+          const pneuMichelin = pneuResults.find(
+            (product) =>
+              String(product.reference || '').toUpperCase() === 'PNEU-001'
+          )
+
+          if (pneuMichelin) {
+            const alreadyExists = finalProducts.some(
+              (product) => Number(product.id) === Number(pneuMichelin.id)
+            )
+
+            if (!alreadyExists) {
+              finalProducts = [...finalProducts, pneuMichelin]
+            }
+          }
+        }
+
         if (active) {
-          setProducts(result)
+          setProducts(finalProducts)
         }
       } catch (err) {
         console.error('Erreur chargement produits:', err)
@@ -274,16 +306,15 @@ function BestSellers() {
     <section className="best-sellers">
       <div className="wrap">
 
-        {/* Titre centré entre deux lignes */}
+        {/* Titre */}
         <div className="best-sellers-section-title">
           <span></span>
           <h2>Nos meilleures ventes</h2>
           <span></span>
         </div>
 
-        {/* Onglets + lien catalogue */}
+        {/* Onglets + catalogue */}
         <div className="best-sellers-heading">
-
           <div className="best-sellers-tabs">
             <button
               type="button"
@@ -314,7 +345,6 @@ function BestSellers() {
             Voir tous les produits
             <ArrowRight size={17} />
           </Link>
-
         </div>
 
         {/* Chargement */}
@@ -366,9 +396,12 @@ function BestSellers() {
               return (
                 <article className="product-card" key={id}>
 
-                  {/* Image produit */}
-                  <div className="product-card-image">
-
+                  {/* Image cliquable */}
+                  <Link
+                    to={`/produit/${id}`}
+                    className="product-card-image product-details-link"
+                    aria-label={`Voir les détails de ${product.name}`}
+                  >
                     {hasDiscount && (
                       <div className="product-promo-badge">
                         <Tag size={13} />
@@ -392,18 +425,24 @@ function BestSellers() {
                         Image non disponible
                       </span>
                     )}
-                  </div>
+                  </Link>
 
                   {/* Informations produit */}
                   <div className="product-card-content">
 
-                    <h3>{product.name}</h3>
+                    {/* Nom cliquable */}
+                    <Link
+                      to={`/produit/${id}`}
+                      className="product-details-link product-card-title-link"
+                    >
+                      <h3>{product.name}</h3>
+                    </Link>
 
                     <span className="product-card-brand">
                       {product.brand || 'Sans marque'}
                     </span>
 
-                    {/* Note de démonstration */}
+                    {/* Note */}
                     <div
                       className="product-card-rating"
                       aria-label="Note de démonstration : 4 sur 5"
@@ -414,7 +453,6 @@ function BestSellers() {
 
                     {/* Prix */}
                     <div className="product-card-price">
-
                       {hasDiscount && (
                         <del>{formatPrice(originalPrice)}</del>
                       )}
@@ -426,12 +464,10 @@ function BestSellers() {
                           Économisez {formatPrice(saving)}
                         </span>
                       )}
-
                     </div>
 
                     {/* Stock et boutons */}
                     <div className="product-card-footer">
-
                       <span className="product-stock">
                         {Number(product.stock) > 0
                           ? 'En stock'
@@ -501,7 +537,6 @@ function BestSellers() {
             })}
           </div>
         )}
-
       </div>
     </section>
   )

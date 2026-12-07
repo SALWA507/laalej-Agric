@@ -1,14 +1,19 @@
 
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import {
   Heart,
   ShoppingCart,
   Trash2,
-  ArrowRight,
+  SlidersHorizontal,
+  ChevronDown,
+  FileText,
 } from 'lucide-react'
 
 import api from '../services/api'
+
+const WHATSAPP_URL =
+  'https://wa.me/212658491089?text=Bonjour%20Laalej%20Agricole,%20je%20cherche%20une%20pi%C3%A8ce%20sur%20mes%20favoris'
 
 function Favorites() {
   const [products, setProducts] = useState([])
@@ -16,13 +21,17 @@ function Favorites() {
   const [error, setError] = useState(false)
   const [removingId, setRemovingId] = useState(null)
 
+  const [sortBy, setSortBy] = useState('relevance')
+  const [showFilters, setShowFilters] = useState(false)
+  const [inStockOnly, setInStockOnly] = useState(false)
+
   const navigate = useNavigate()
 
-  // Charger les favoris de l'utilisateur connecté
+  // Charger les favoris
   useEffect(() => {
     let active = true
 
-    const loadFavorites = async () => {
+    async function loadFavorites() {
       const token = localStorage.getItem('auth_token')
 
       if (!token) {
@@ -38,7 +47,11 @@ function Favorites() {
         const response = await api.get('/favorites')
 
         if (active) {
-          setProducts(response.data.data || [])
+          setProducts(
+            Array.isArray(response.data?.data)
+              ? response.data.data
+              : []
+          )
         }
       } catch (err) {
         console.error('Erreur chargement favoris:', err)
@@ -82,27 +95,59 @@ function Favorites() {
     })} DH`
   }
 
-  // Supprimer un produit des favoris
-  const handleRemoveFavorite = async (productId) => {
-    if (removingId !== null) {
-      return
+  // Trier et filtrer les favoris
+  const displayedProducts = useMemo(() => {
+    let result = [...products]
+
+    if (inStockOnly) {
+      result = result.filter(
+        (product) => Number(product.stock) > 0
+      )
     }
+
+    if (sortBy === 'price-asc') {
+      result.sort(
+        (a, b) =>
+          Number(a.discounted_price ?? a.price) -
+          Number(b.discounted_price ?? b.price)
+      )
+    }
+
+    if (sortBy === 'price-desc') {
+      result.sort(
+        (a, b) =>
+          Number(b.discounted_price ?? b.price) -
+          Number(a.discounted_price ?? a.price)
+      )
+    }
+
+    if (sortBy === 'best-selling') {
+      result.sort(
+        (a, b) =>
+          Number(b.sales_count ?? b.total_sold ?? b.orders_count ?? 0) -
+          Number(a.sales_count ?? a.total_sold ?? a.orders_count ?? 0)
+      )
+    }
+
+    return result
+  }, [products, sortBy, inStockOnly])
+
+  // Supprimer un produit des favoris
+  async function handleRemoveFavorite(productId) {
+    if (removingId !== null) return
 
     try {
       setRemovingId(productId)
 
       await api.delete(`/favorites/${productId}`)
 
-      // Actualiser la liste des favoris
       setProducts((previous) =>
         previous.filter(
           (product) => Number(product.id) !== Number(productId)
         )
       )
 
-      // Actualiser le compteur dans Header
       window.dispatchEvent(new Event('favorites-updated'))
-
     } catch (err) {
       console.error('Erreur suppression favori:', err)
 
@@ -121,75 +166,155 @@ function Favorites() {
   }
 
   return (
-    <section className="best-sellers favorites-page">
-      <div className="wrap">
+    <section className="favorites-page">
 
-        {/* En-tête */}
-        <div className="best-sellers-heading">
-          <div>
-            <span className="ey">Votre sélection</span>
-            <h2>Mes favoris ❤️</h2>
-
-            <p>
-              Retrouvez tous les produits que vous avez enregistrés.
-            </p>
-          </div>
-
-          <Link to="/catalogue" className="best-sellers-all">
-            Continuer mes achats
-            <ArrowRight size={17} />
-          </Link>
+      {/* En-tête */}
+      <div className="favorites-heading">
+        <div>
+          <h1>Mes favoris</h1>
+          <p>{products.length} produit(s)</p>
         </div>
+      </div>
 
-        {/* Chargement */}
-        {loading && (
-          <p className="best-sellers-message">
-            Chargement de vos favoris...
-          </p>
-        )}
+      {/* Chargement */}
+      {loading && (
+        <p className="best-sellers-message">
+          Chargement de vos favoris...
+        </p>
+      )}
 
-        {/* Erreur */}
-        {error && (
-          <p className="best-sellers-message">
-            Impossible de charger vos favoris. Réessayez.
-          </p>
-        )}
+      {/* Erreur */}
+      {!loading && error && (
+        <p className="best-sellers-message">
+          Impossible de charger vos favoris. Réessayez.
+        </p>
+      )}
 
-        {/* Aucun favori */}
-        {!loading && !error && products.length === 0 && (
-          <div className="favorites-empty">
-            <Heart size={48} />
+      {!loading && !error && (
+        <>
+          {/* Barre de tri */}
+          <div className="favorites-toolbar">
 
-            <h3>Aucun favori pour le moment</h3>
+            <div className="favorites-sort">
+              <label htmlFor="favorites-sort">
+                Trier par
+              </label>
 
-            <p>
-              Ajoutez des produits à vos favoris en cliquant sur le cœur.
-            </p>
+              <div className="favorites-custom-select">
+                <select
+                  id="favorites-sort"
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value)}
+                >
+                  <option value="relevance">
+                    Pertinence
+                  </option>
 
-            <Link to="/catalogue" className="product-cart-btn">
-              Découvrir les produits
-              <ArrowRight size={17} />
-            </Link>
+                  <option value="price-asc">
+                    Prix : croissant
+                  </option>
+
+                  <option value="price-desc">
+                    Prix : décroissant
+                  </option>
+
+                  <option value="best-selling">
+                    Meilleures ventes
+                  </option>
+                </select>
+
+                <ChevronDown size={17} />
+              </div>
+            </div>
+
+            <button
+              type="button"
+              className={`favorites-filter-btn ${
+                showFilters ? 'active' : ''
+              }`}
+              onClick={() =>
+                setShowFilters((previous) => !previous)
+              }
+            >
+              <SlidersHorizontal size={17} />
+              Afficher les filtres
+            </button>
           </div>
-        )}
 
-        {/* Liste des favoris */}
-        {!loading && !error && products.length > 0 && (
-          <>
-            <p className="favorites-count">
-              {products.length} produit(s) dans vos favoris
-            </p>
+          {/* Filtres */}
+          {showFilters && (
+            <div className="favorites-filter-panel">
+              <label>
+                <input
+                  type="checkbox"
+                  checked={inStockOnly}
+                  onChange={(e) =>
+                    setInStockOnly(e.target.checked)
+                  }
+                />
 
+                Afficher uniquement les produits en stock
+              </label>
+            </div>
+          )}
+
+          {/* Aucun favori */}
+          {products.length === 0 && (
+            <div className="favorites-empty">
+              <h2>Aucun produit trouvé</h2>
+
+              <p>
+                Cette pièce n’est pas en ligne ?
+                Nos conseillers la recherchent pour vous.
+              </p>
+
+              <a
+                href={WHATSAPP_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="favorites-quote-btn"
+              >
+                <FileText size={18} />
+                Demander un devis
+              </a>
+            </div>
+          )}
+
+          {/* Aucun résultat après filtrage */}
+          {products.length > 0 &&
+            displayedProducts.length === 0 && (
+              <div className="favorites-empty">
+                <h2>Aucun produit trouvé</h2>
+
+                <p>
+                  Aucun favori ne correspond à ce filtre.
+                </p>
+
+                <button
+                  type="button"
+                  className="favorites-reset-btn"
+                  onClick={() => setInStockOnly(false)}
+                >
+                  Réinitialiser les filtres
+                </button>
+              </div>
+            )}
+
+          {/* Liste des favoris */}
+          {displayedProducts.length > 0 && (
             <div className="best-sellers-grid">
-              {products.map((product) => (
-                <article className="product-card" key={product.id}>
-
+              {displayedProducts.map((product) => (
+                <article
+                  className="product-card"
+                  key={product.id}
+                >
                   <div className="product-card-image">
-
                     <button
                       type="button"
                       className="product-favorite-btn"
-                      onClick={() => handleRemoveFavorite(product.id)}
+                      onClick={() =>
+                        handleRemoveFavorite(product.id)
+                      }
                       disabled={removingId !== null}
                       title="Supprimer des favoris"
                       aria-label="Supprimer des favoris"
@@ -212,11 +337,9 @@ function Favorites() {
                         Image non disponible
                       </span>
                     )}
-
                   </div>
 
                   <div className="product-card-content">
-
                     <span className="product-card-brand">
                       {product.brand || 'Sans marque'}
                     </span>
@@ -225,12 +348,13 @@ function Favorites() {
 
                     <div className="product-card-price">
                       <strong>
-                        {formatPrice(product.price)}
+                        {formatPrice(
+                          product.discounted_price ?? product.price
+                        )}
                       </strong>
                     </div>
 
                     <div className="product-card-footer">
-
                       <span className="product-stock">
                         {Number(product.stock) > 0
                           ? 'En stock'
@@ -244,13 +368,14 @@ function Favorites() {
                         <ShoppingCart size={17} />
                         Découvrir
                       </Link>
-
                     </div>
 
                     <button
                       type="button"
                       className="favorites-remove-btn"
-                      onClick={() => handleRemoveFavorite(product.id)}
+                      onClick={() =>
+                        handleRemoveFavorite(product.id)
+                      }
                       disabled={removingId !== null}
                     >
                       <Trash2 size={15} />
@@ -259,15 +384,13 @@ function Favorites() {
                         ? 'Suppression...'
                         : 'Retirer des favoris'}
                     </button>
-
                   </div>
                 </article>
               ))}
             </div>
-          </>
-        )}
-
-      </div>
+          )}
+        </>
+      )}
     </section>
   )
 }

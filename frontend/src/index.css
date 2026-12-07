@@ -12,7 +12,14 @@
   --red2: #a30d25;
   --green: #2f8f3e;
 }
+* {
+  font-family: 'Inter', sans-serif;
+}
 
+html,
+body {
+  font-family: 'Inter', sans-serif;
+}
 *,
 *::before,
 *::after {
@@ -61,4 +68,27 @@ a {
   max-width: 1280px;
   margin: auto;
   padding: 0 22px;
+}
+body {
+  font-weight: 400;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  font-weight: 700;
+}
+
+button {
+  font-family: inherit;
+  font-weight: 600;
+}
+
+input,
+textarea,
+select {
+  font-family: inherit;
 }
