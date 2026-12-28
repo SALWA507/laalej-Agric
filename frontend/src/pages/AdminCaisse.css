@@ -1,0 +1,1227 @@
+.admin-caisse-page {
+  width: 100%;
+  max-width: 1500px;
+  margin: 0 auto;
+  color: #142238;
+}
+
+.admin-caisse-page svg {
+  color: #6b7280;
+}
+
+.admin-caisse-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+  margin-bottom: 20px;
+}
+
+.admin-caisse-header > div:first-child > span {
+  color: #e51d3f;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 1.5px;
+}
+
+.admin-caisse-header h1 {
+  margin: 7px 0 5px;
+  color: #172033;
+  font-size: 25px;
+  font-weight: 800;
+  letter-spacing: -0.5px;
+}
+
+.admin-caisse-header p {
+  margin: 0;
+  color: #78859a;
+  font-size: 12px;
+}
+
+.admin-caisse-header-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.admin-caisse-status,
+.admin-caisse-depot,
+.admin-caisse-header-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 11px;
+  border: 1px solid #e3e7ee;
+  border-radius: 7px;
+  background: #fff;
+  color: #344157;
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.admin-caisse-status {
+  border-color: #cbe9d3;
+  background: #effaf2;
+  color: #2f8f3e;
+}
+
+.admin-caisse-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #2f8f3e;
+  box-shadow: 0 0 0 3px rgba(47, 143, 62, 0.12);
+}
+
+.admin-caisse-header-actions button {
+  cursor: pointer;
+}
+
+.admin-caisse-header-actions button:hover {
+  border-color: #e51d3f;
+  color: #e51d3f;
+}
+
+.admin-caisse-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 18px;
+}
+
+.admin-caisse-summary-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 15px;
+  border: 1px solid #e8ebf1;
+  border-radius: 11px;
+  background: #fff;
+  box-shadow: 0 3px 14px rgba(25, 42, 70, 0.035);
+}
+
+.admin-caisse-icon {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  border-radius: 9px;
+  background: #f3f4f6;
+  color: #6b7280;
+}
+
+.admin-caisse-summary-card span,
+.admin-caisse-summary-card strong,
+.admin-caisse-summary-card small {
+  display: block;
+}
+
+.admin-caisse-summary-card span {
+  color: #7c8798;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.admin-caisse-summary-card strong {
+  margin-top: 3px;
+  color: #172033;
+  font-size: 18px;
+  font-weight: 800;
+}
+
+.admin-caisse-summary-card small {
+  margin-top: 2px;
+  color: #99a4b5;
+  font-size: 9px;
+}
+
+.admin-caisse-success,
+.admin-caisse-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+  padding: 11px 13px;
+  border-radius: 8px;
+  font-size: 11px;
+}
+
+.admin-caisse-success {
+  border: 1px solid #cbe9d3;
+  background: #effaf2;
+  color: #2f8f3e;
+}
+
+.admin-caisse-error {
+  border: 1px solid #f4c7cf;
+  background: #fff3f5;
+  color: #a9102c;
+}
+
+.admin-caisse-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) minmax(330px, 1fr);
+  align-items: start;
+  gap: 18px;
+}
+
+.admin-caisse-catalogue,
+.admin-caisse-ticket {
+  border: 1px solid #e8ebf1;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 3px 14px rgba(25, 42, 70, 0.035);
+}
+
+.admin-caisse-catalogue > header,
+.admin-caisse-ticket > header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 15px;
+  padding: 18px 20px 15px;
+  border-bottom: 1px solid #eef0f4;
+}
+
+.admin-caisse-catalogue h2,
+.admin-caisse-ticket h2 {
+  margin: 0 0 4px;
+  color: #172033;
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.admin-caisse-catalogue header p,
+.admin-caisse-ticket header p {
+  margin: 0;
+  color: #8a95a7;
+  font-size: 11px;
+}
+
+.admin-caisse-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: min(330px, 100%);
+  padding: 0 11px;
+  border: 1px solid #e3e7ee;
+  border-radius: 7px;
+}
+
+.admin-caisse-search input {
+  width: 100%;
+  height: 36px;
+  border: 0;
+  color: #344157;
+  font-size: 11px;
+  outline: none;
+}
+
+.admin-caisse-empty {
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  justify-content: center;
+  gap: 7px;
+  min-height: 180px;
+  padding: 25px;
+  color: #8a95a7;
+  font-size: 11px;
+  text-align: center;
+}
+
+.admin-caisse-empty strong {
+  color: #263149;
+  font-size: 13px;
+}
+
+.admin-caisse-products {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 13px;
+  padding: 18px;
+}
+
+.admin-caisse-product {
+  overflow: hidden;
+  border: 1px solid #e8ebf1;
+  border-radius: 10px;
+  background: #fff;
+  transition: border-color 0.15s ease, transform 0.15s ease;
+}
+
+.admin-caisse-product:hover {
+  border-color: #cfd6e2;
+  transform: translateY(-2px);
+}
+
+.admin-caisse-product-media {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 120px;
+  overflow: hidden;
+  background: #f7f9fc;
+  color: #9aa5b6;
+}
+
+.admin-caisse-product-media img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.admin-caisse-low-stock {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 4px 7px;
+  border-radius: 20px;
+  background: #fff4e8;
+  color: #c47620;
+  font-size: 8px;
+  font-weight: 800;
+}
+
+.admin-caisse-product-body {
+  padding: 12px;
+}
+
+.admin-caisse-product-body h3 {
+  margin: 0 0 5px;
+  color: #263149;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.35;
+}
+
+.admin-caisse-product-body p {
+  margin: 0 0 10px;
+  color: #99a4b5;
+  font-size: 9px;
+}
+
+.admin-caisse-product-meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 11px;
+}
+
+.admin-caisse-product-meta strong {
+  color: #172033;
+  font-size: 13px;
+}
+
+.admin-caisse-product-meta span {
+  color: #78859a;
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.admin-caisse-product-meta span.out-of-stock {
+  color: #e51d3f;
+}
+
+.admin-caisse-add {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  padding: 9px;
+  border: 1px solid #e51d3f;
+  border-radius: 7px;
+  background: #fff;
+  color: #e51d3f;
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.admin-caisse-add:hover:not(:disabled),
+.admin-caisse-checkout:hover:not(:disabled) {
+  background: #e51d3f;
+  color: #fff;
+}
+
+.admin-caisse-add:hover:not(:disabled) svg,
+.admin-caisse-checkout:hover:not(:disabled) svg {
+  color: #fff;
+}
+
+.admin-caisse-add:disabled,
+.admin-caisse-checkout:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.admin-caisse-ticket {
+  position: sticky;
+  top: 15px;
+  max-height: calc(100vh - 30px);
+  overflow-y: auto;
+}
+
+.admin-caisse-ticket > header button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 9px;
+  border: 1px solid #e3e7ee;
+  border-radius: 6px;
+  background: #fff;
+  color: #344157;
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.admin-caisse-ticket > header button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.admin-caisse-ticket-lines {
+  max-height: 245px;
+  overflow-y: auto;
+  border-bottom: 1px solid #eef0f4;
+}
+
+.admin-caisse-ticket-lines .admin-caisse-empty {
+  min-height: 150px;
+}
+
+.admin-caisse-ticket-line {
+  padding: 12px 15px;
+  border-bottom: 1px solid #f2f4f7;
+}
+
+.admin-caisse-line-info strong,
+.admin-caisse-line-info span {
+  display: block;
+}
+
+.admin-caisse-line-info strong {
+  color: #263149;
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.admin-caisse-line-info span {
+  margin-top: 3px;
+  color: #99a4b5;
+  font-size: 9px;
+}
+
+.admin-caisse-line-controls {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-top: 9px;
+}
+
+.admin-caisse-line-controls > strong {
+  margin-left: auto;
+  color: #172033;
+  font-size: 11px;
+}
+
+.admin-caisse-stepper {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid #e3e7ee;
+  border-radius: 6px;
+}
+
+.admin-caisse-stepper button {
+  display: grid;
+  place-items: center;
+  width: 25px;
+  height: 25px;
+  border: 0;
+  background: #fff;
+  cursor: pointer;
+}
+
+.admin-caisse-stepper button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.admin-caisse-stepper span {
+  min-width: 24px;
+  color: #344157;
+  font-size: 11px;
+  font-weight: 800;
+  text-align: center;
+}
+
+.admin-caisse-remove {
+  display: grid;
+  place-items: center;
+  width: 25px;
+  height: 25px;
+  border: 1px solid #f4c7cf;
+  border-radius: 6px;
+  background: #fff;
+  color: #e51d3f !important;
+  cursor: pointer;
+}
+
+.admin-caisse-customer {
+  padding: 14px 15px;
+  border-bottom: 1px solid #eef0f4;
+}
+
+.admin-caisse-customer h3 {
+  margin: 0 0 9px;
+  color: #263149;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.admin-caisse-customer-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 11px;
+}
+
+.admin-caisse-customer-tabs button {
+  padding: 8px;
+  border: 1px solid #e3e7ee;
+  border-radius: 6px;
+  background: #fff;
+  color: #78859a;
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.admin-caisse-customer-tabs button.active {
+  border-color: #e51d3f;
+  background: #fff3f5;
+  color: #e51d3f;
+}
+
+.admin-caisse-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.admin-caisse-form-grid label,
+.admin-caisse-payment label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  color: #7c8798;
+  font-size: 9px;
+  font-weight: 800;
+}
+
+.admin-caisse-form-grid input,
+.admin-caisse-payment textarea {
+  width: 100%;
+  padding: 9px 10px;
+  border: 1px solid #e3e7ee;
+  border-radius: 6px;
+  color: #263149;
+  font-size: 10px;
+  outline: none;
+}
+
+.admin-caisse-form-grid input:focus,
+.admin-caisse-payment textarea:focus {
+  border-color: #e51d3f;
+}
+
+.admin-caisse-form-full {
+  grid-column: 1 / -1;
+}
+
+.admin-caisse-form-grid label svg {
+  margin-right: 5px;
+}
+
+.admin-caisse-totals {
+  padding: 14px 15px;
+  background: #fafbfd;
+}
+
+.admin-caisse-totals div,
+.admin-caisse-receipt-totals div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 7px;
+  color: #7c8798;
+  font-size: 10px;
+}
+
+.admin-caisse-totals strong,
+.admin-caisse-receipt-totals strong {
+  color: #344157;
+  font-size: 11px;
+}
+
+.admin-caisse-grand-total {
+  margin: 10px 0 0 !important;
+  padding-top: 10px;
+  border-top: 1px solid #dfe4ec;
+}
+
+.admin-caisse-grand-total span,
+.admin-caisse-grand-total strong {
+  color: #172033 !important;
+  font-size: 14px !important;
+  font-weight: 800;
+}
+
+.admin-caisse-payment {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  padding: 14px 15px;
+}
+
+.admin-caisse-payment-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.admin-caisse-payment-options button {
+  padding: 8px 4px;
+  border: 1px solid #e3e7ee;
+  border-radius: 6px;
+  background: #fff;
+  color: #78859a;
+  font-size: 9px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.admin-caisse-payment-options button.active {
+  border-color: #e51d3f;
+  background: #fff3f5;
+  color: #e51d3f;
+}
+
+.admin-caisse-checkout-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0 15px 10px;
+  padding: 10px 12px;
+  border: 1px solid #fecaca;
+  border-radius: 8px;
+  background: #fff1f2;
+  color: #b91c1c;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.admin-caisse-checkout-error svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.admin-caisse-checkout {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: calc(100% - 30px);
+  margin: 0 15px 15px;
+  padding: 12px;
+  border: 1px solid #e51d3f;
+  border-radius: 8px;
+  background: #e51d3f;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.admin-caisse-checkout svg {
+  color: #fff;
+}
+
+.admin-caisse-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(12, 20, 34, 0.55);
+}
+
+.admin-caisse-modal {
+  position: relative;
+  width: min(560px, 100%);
+  max-height: 90vh;
+  overflow-y: auto;
+  padding: 24px;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 25px 70px rgba(8, 15, 30, 0.28);
+}
+
+.admin-caisse-modal-close {
+  position: absolute;
+  top: 15px;
+  right: 15px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 50%;
+  background: #f3f4f6;
+  color: #6b7280;
+  cursor: pointer;
+}
+
+.admin-caisse-receipt-success {
+  text-align: center;
+}
+
+.admin-caisse-receipt-success svg {
+  color: #2f8f3e !important;
+}
+
+.admin-caisse-receipt-success h2 {
+  margin: 9px 0 4px;
+  color: #172033;
+  font-size: 19px;
+}
+
+.admin-caisse-receipt-success p {
+  margin: 0;
+  color: #8a95a7;
+  font-size: 11px;
+}
+
+.admin-caisse-receipt-number {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 18px 0 12px;
+  padding: 13px 14px;
+  border: 1px dashed #cfd6e2;
+  border-radius: 8px;
+  background: #fafbfd;
+}
+
+.admin-caisse-receipt-number span {
+  color: #7c8798;
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.admin-caisse-receipt-number strong {
+  color: #e51d3f;
+  font-size: 15px;
+}
+
+.admin-caisse-receipt-summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+  margin-bottom: 13px;
+}
+
+.admin-caisse-receipt-summary div {
+  padding: 10px;
+  border-radius: 7px;
+  background: #f7f9fc;
+}
+
+.admin-caisse-receipt-summary span,
+.admin-caisse-receipt-summary strong {
+  display: block;
+}
+
+.admin-caisse-receipt-summary span {
+  color: #96a1b2;
+  font-size: 9px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.admin-caisse-receipt-summary strong {
+  margin-top: 4px;
+  color: #263149;
+  font-size: 11px;
+}
+
+.admin-caisse-receipt-items {
+  margin-bottom: 13px;
+  border: 1px solid #eef0f4;
+  border-radius: 8px;
+}
+
+.admin-caisse-receipt-items div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 11px;
+  border-bottom: 1px solid #f2f4f7;
+  color: #526079;
+  font-size: 10px;
+}
+
+.admin-caisse-receipt-items div:last-child {
+  border-bottom: 0;
+}
+
+.admin-caisse-receipt-items strong {
+  color: #263149;
+}
+
+.admin-caisse-receipt-totals {
+  padding: 12px;
+  border-radius: 8px;
+  background: #fafbfd;
+}
+
+.admin-caisse-receipt-totals div:last-child {
+  margin-top: 9px;
+  padding-top: 9px;
+  border-top: 1px solid #dfe4ec;
+}
+
+.admin-caisse-receipt-totals div:last-child span,
+.admin-caisse-receipt-totals div:last-child strong {
+  color: #172033;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.admin-caisse-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 9px;
+  margin-top: 18px;
+  padding-top: 15px;
+  border-top: 1px solid #eef0f4;
+}
+
+.admin-caisse-modal-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 10px 14px;
+  border: 1px solid #e51d3f;
+  border-radius: 7px;
+  background: #e51d3f;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.admin-caisse-modal-actions button.secondary {
+  border-color: #e3e7ee;
+  background: #fff;
+  color: #344157;
+}
+
+.admin-caisse-modal-actions button svg {
+  color: inherit;
+}
+
+.admin-caisse-history {
+  margin-top: 18px;
+  overflow: hidden;
+  border: 1px solid #e8ebf1;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 3px 14px rgba(25, 42, 70, 0.035);
+}
+
+.admin-caisse-history > header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 15px;
+  padding: 18px 20px 15px;
+  border-bottom: 1px solid #eef0f4;
+}
+
+.admin-caisse-history h2 {
+  margin: 0 0 4px;
+  color: #172033;
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.admin-caisse-history header p {
+  margin: 0;
+  color: #8a95a7;
+  font-size: 11px;
+}
+
+.admin-caisse-history > header > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+  padding: 8px 11px;
+  border: 1px solid #e3e7ee;
+  border-radius: 7px;
+  background: #fff;
+  color: #344157;
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.admin-caisse-history > header > button:hover {
+  border-color: #e51d3f;
+  color: #e51d3f;
+}
+
+.admin-caisse-history > header > button:disabled,
+.admin-caisse-modal-actions button:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.admin-caisse-history-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 14px 20px;
+  padding: 10px 12px;
+  border: 1px solid #f4c7cf;
+  border-radius: 8px;
+  background: #fff3f5;
+  color: #a9102c;
+  font-size: 11px;
+}
+
+.admin-caisse-history-error svg {
+  flex-shrink: 0;
+}
+
+.admin-caisse-history-empty {
+  display: grid;
+  gap: 4px;
+  padding: 32px 20px;
+  color: #8a95a7;
+  font-size: 11px;
+  text-align: center;
+}
+
+.admin-caisse-history-empty strong {
+  color: #344157;
+  font-size: 12px;
+}
+
+.admin-caisse-history-table-wrap {
+  overflow-x: auto;
+}
+
+.admin-caisse-history table {
+  width: 100%;
+  min-width: 880px;
+  border-collapse: collapse;
+}
+
+.admin-caisse-history th {
+  padding: 10px 14px;
+  background: #f8fafc;
+  color: #7c8798;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  text-align: left;
+  text-transform: uppercase;
+}
+
+.admin-caisse-history td {
+  padding: 12px 14px;
+  border-top: 1px solid #eef0f4;
+  color: #526079;
+  font-size: 11px;
+  vertical-align: middle;
+}
+
+.admin-caisse-history td strong,
+.admin-caisse-history td small {
+  display: block;
+}
+
+.admin-caisse-history td strong {
+  color: #263149;
+  font-size: 11px;
+}
+
+.admin-caisse-history td small {
+  margin-top: 3px;
+  color: #96a1b2;
+  font-size: 9px;
+}
+
+.admin-caisse-history-status {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 8px;
+  border-radius: 999px;
+  font-size: 9px;
+  font-weight: 800;
+}
+
+.admin-caisse-history-status.completed {
+  background: #effaf2;
+  color: #2f8f3e;
+}
+
+.admin-caisse-history-status.cancelled {
+  background: #fff3f5;
+  color: #a9102c;
+}
+
+.admin-caisse-history-cancel {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 9px;
+  border: 1px solid #f4c7cf;
+  border-radius: 6px;
+  background: #fff;
+  color: #a9102c;
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.admin-caisse-history-cancel:hover {
+  border-color: #b91c1c;
+  background: #fff3f5;
+}
+
+.admin-caisse-history-return {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 9px;
+  border: 1px solid #cfe0d4;
+  border-radius: 6px;
+  background: #fff;
+  color: #2f7d43;
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.admin-caisse-history-return:hover {
+  border-color: #2f7d43;
+  background: #f1faf3;
+}
+
+.admin-caisse-history-muted {
+  color: #b3bcc9;
+}
+
+.admin-caisse-return-lines {
+  display: grid;
+  gap: 8px;
+  max-height: 245px;
+  margin-top: 4px;
+  padding: 12px;
+  overflow-y: auto;
+  border: 1px solid #e8ebf1;
+  border-radius: 8px;
+  background: #fbfcfe;
+}
+
+.admin-caisse-return-lines-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.admin-caisse-return-lines-head strong,
+.admin-caisse-return-lines-head small,
+.admin-caisse-return-line strong,
+.admin-caisse-return-line small {
+  display: block;
+}
+
+.admin-caisse-return-lines-head strong,
+.admin-caisse-return-line strong {
+  color: #263149;
+  font-size: 11px;
+}
+
+.admin-caisse-return-lines-head small,
+.admin-caisse-return-line small {
+  margin-top: 2px;
+  color: #96a1b2;
+  font-size: 9px;
+}
+
+.admin-caisse-return-lines-actions {
+  display: inline-flex;
+  flex-shrink: 0;
+  gap: 5px;
+}
+
+.admin-caisse-return-lines-actions button {
+  padding: 5px 7px;
+  border: 1px solid #e3e7ee;
+  border-radius: 5px;
+  background: #fff;
+  color: #526079;
+  font-size: 9px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.admin-caisse-return-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 9px;
+  border: 1px solid #eef0f4;
+  border-radius: 7px;
+  background: #fff;
+}
+
+.admin-caisse-return-line input {
+  width: 68px;
+  flex-shrink: 0;
+  padding: 7px 8px;
+  border: 1px solid #dfe4ec;
+  border-radius: 6px;
+  color: #263149;
+  font-size: 11px;
+  font-weight: 700;
+  text-align: right;
+}
+
+.admin-caisse-return-line input:disabled {
+  background: #f5f7fa;
+  color: #aab3c0;
+}
+
+.admin-caisse-cancel-warning {
+  padding: 4px 20px 0;
+  text-align: center;
+}
+
+.admin-caisse-cancel-warning svg {
+  color: #b91c1c !important;
+}
+
+.admin-caisse-cancel-warning h2 {
+  margin: 9px 0 4px;
+  color: #172033;
+  font-size: 19px;
+}
+
+.admin-caisse-cancel-warning p {
+  margin: 0 auto;
+  max-width: 390px;
+  color: #8a95a7;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.admin-caisse-cancel-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 13px;
+  padding: 10px 12px;
+  border: 1px solid #f4c7cf;
+  border-radius: 8px;
+  background: #fff3f5;
+  color: #a9102c;
+  font-size: 11px;
+}
+
+.admin-caisse-cancel-error svg {
+  flex-shrink: 0;
+}
+
+.admin-caisse-modal-actions button.danger {
+  border-color: #b91c1c;
+  background: #b91c1c;
+}
+
+.admin-caisse-modal-actions button.primary {
+  border-color: #2f7d43;
+  background: #2f7d43;
+}
+
+@media (max-width: 1400px) {
+  .admin-caisse-products {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 1200px) {
+  .admin-caisse-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .admin-caisse-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .admin-caisse-ticket {
+    position: static;
+    max-height: none;
+  }
+}
+
+@media (max-width: 760px) {
+  .admin-caisse-header {
+    flex-direction: column;
+  }
+
+  .admin-caisse-header-actions {
+    justify-content: flex-start;
+  }
+
+  .admin-caisse-catalogue > header,
+  .admin-caisse-history > header {
+    flex-direction: column;
+  }
+
+  .admin-caisse-history > header > button {
+    align-self: flex-start;
+  }
+
+  .admin-caisse-search {
+    width: 100%;
+  }
+
+  .admin-caisse-products,
+  .admin-caisse-summary,
+  .admin-caisse-receipt-summary {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 480px) {
+  .admin-caisse-form-grid,
+  .admin-caisse-payment-options {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -5,57 +5,51 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Product;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class FavoriteController extends Controller
 {
-    // عرض جميع المنتجات المفضلة
+    // Afficher les favoris de l'utilisateur connect├⌐
     public function index(Request $request)
     {
-        $favorites = $request->user()
-            ->favorites()
-            ->with('product.category')
-            ->get();
+        $productIds = DB::table('favorites')
+            ->where('user_id', $request->user()->id)
+            ->pluck('product_id');
+
+        $products = Product::whereIn('id', $productIds)->get();
 
         return response()->json([
-            'message' => 'Favorites retrieved successfully.',
-            'data' => $favorites,
+            'data' => $products,
         ]);
     }
 
-    // إضافة منتج للمفضلة
-    public function store(Request $request)
+    // Ajouter un produit aux favoris
+    public function store(Request $request, Product $product)
     {
-        $validated = $request->validate([
-            'product_id' => 'required|exists:products,id',
+        DB::table('favorites')->insertOrIgnore([
+            'user_id' => $request->user()->id,
+            'product_id' => $product->id,
+            'created_at' => now(),
+            'updated_at' => now(),
         ]);
 
-        $product = Product::where('is_active', true)
-            ->findOrFail($validated['product_id']);
-
-        $favorite = $request->user()
-            ->favorites()
-            ->firstOrCreate([
-                'product_id' => $product->id,
-            ]);
-
         return response()->json([
-            'message' => 'Produit ajouté aux favoris avec succès.',
-            'data' => $favorite->load('product.category'),
-        ], 201);
+            'message' => 'Produit ajout├⌐ aux favoris.',
+            'product_id' => $product->id,
+        ]);
     }
 
-    // حذف منتج من المفضلة
-    public function destroy(Request $request, $productId)
+    // Supprimer un produit des favoris
+    public function destroy(Request $request, Product $product)
     {
-        $favorite = $request->user()
-            ->favorites()
-            ->where('product_id', $productId)
-            ->firstOrFail();
-
-        $favorite->delete();
+        DB::table('favorites')
+            ->where('user_id', $request->user()->id)
+            ->where('product_id', $product->id)
+            ->delete();
 
         return response()->json([
-            'message' => 'Produit supprimé des favoris avec succès.',
+            'message' => 'Produit supprim├⌐ des favoris.',
+            'product_id' => $product->id,
         ]);
     }
 }

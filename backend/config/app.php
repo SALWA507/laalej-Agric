@@ -67,6 +67,8 @@ return [
 
     'timezone' => 'UTC',
 
+    'store_timezone' => env('STORE_TIMEZONE', 'Africa/Casablanca'),
+
     /*
     |--------------------------------------------------------------------------
     | Application Locale Configuration
