@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 
 class Product extends Model
@@ -18,9 +19,12 @@ class Product extends Model
         'slug',
         'description',
         'price',
+        'discount_percentage',
         'stock',
+        'min_stock',
         'reference',
         'brand',
+        'subcategory',
         'image',
         'is_active',
         'category_id',
@@ -31,13 +35,26 @@ class Product extends Model
         'technical_specs',
     ];
 
-    protected $appends = ['image_url'];
+    public static function hasMinStockColumn(): bool
+    {
+        static $supported = null;
+
+        if ($supported === null) {
+            $supported = Schema::hasColumn((new static)->getTable(), 'min_stock');
+        }
+
+        return $supported;
+    }
+
+    protected $appends = ['image_url', 'discounted_price'];
 
     protected function casts(): array
     {
         return [
             'price' => 'decimal:2',
+            'discount_percentage' => 'decimal:2',
             'stock' => 'integer',
+            'min_stock' => 'integer',
             'is_active' => 'boolean',
             'features' => 'array',
             'technical_specs' => 'array',
@@ -162,8 +179,22 @@ class Product extends Model
     // Main product image URL
     public function getImageUrlAttribute(): ?string
     {
-        return $this->image
-            ? Storage::disk('public')->url($this->image)
-            : null;
+        if (! $this->image) {
+            return null;
+        }
+
+        if (str_starts_with($this->image, 'http://') || str_starts_with($this->image, 'https://') || str_starts_with($this->image, '/')) {
+            return $this->image;
+        }
+
+        return Storage::disk('public')->url($this->image);
+    }
+
+    public function getDiscountedPriceAttribute(): float
+    {
+        $price = (float) $this->price;
+        $discount = max(0, min(100, (float) ($this->discount_percentage ?? 0)));
+
+        return round($price - ($price * $discount / 100), 2);
     }
 }

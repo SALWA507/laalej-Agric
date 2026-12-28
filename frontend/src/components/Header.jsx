@@ -20,7 +20,11 @@ import {
   Wrench,
 } from 'lucide-react'
 
-import api, { fetchCategories } from '../services/api'
+import {
+  fetchCart,
+  fetchCategories,
+  fetchFavorites,
+} from '../services/api'
 
 const categoryIcons = {
   'Pièces agricoles': Tractor,
@@ -138,6 +142,7 @@ const subcategoriesData = {
 function Header() {
   const searchInputRef = useRef(null)
   const categoryDropdownRef = useRef(null)
+  const searchTimerRef = useRef(null)
 
   const navigate = useNavigate()
   const location = useLocation()
@@ -198,22 +203,10 @@ function Header() {
   useEffect(() => {
     async function loadCategories() {
       try {
-        const result = await fetchCategories()
-        const payload = result?.data ?? result
-
-        const data = Array.isArray(payload)
-          ? payload
-          : Array.isArray(payload?.data)
-            ? payload.data
-            : Array.isArray(payload?.data?.data)
-              ? payload.data.data
-              : []
+        const data = await fetchCategories()
 
         setCategories(data)
-
-        if (data.length > 0) {
-          setActiveCategory(data[0])
-        }
+        setActiveCategory(data[0] ?? null)
       } catch (error) {
         console.error('Erreur chargement catégories:', error)
         setCategories([])
@@ -223,16 +216,30 @@ function Header() {
     loadCategories()
   }, [])
 
+  useEffect(
+    () => () => {
+      window.clearTimeout(searchTimerRef.current)
+    },
+    [],
+  )
+
   // Synchroniser l'utilisateur après navigation
   useEffect(() => {
-    try {
-      const savedUser = localStorage.getItem('auth_user')
-      const token = localStorage.getItem('auth_token')
+    queueMicrotask(() => {
+      try {
+        const savedUser = localStorage.getItem('auth_user')
+        const token = localStorage.getItem('auth_token')
+        const nextUser = token && savedUser ? JSON.parse(savedUser) : null
 
-      setUser(token && savedUser ? JSON.parse(savedUser) : null)
-    } catch {
-      setUser(null)
-    }
+        setUser((current) =>
+          JSON.stringify(current) === JSON.stringify(nextUser)
+            ? current
+            : nextUser,
+        )
+      } catch {
+        setUser(null)
+      }
+    })
   }, [location.pathname])
 
   // Charger le nombre de favoris depuis Laravel
@@ -250,8 +257,12 @@ function Header() {
       }
 
       try {
-        const response = await api.get('/favorites')
-        const favorites = response.data.data || []
+        const data = await fetchFavorites()
+        const favorites = Array.isArray(data)
+          ? data
+          : Array.isArray(data?.data)
+            ? data.data
+            : []
 
         if (active) {
           setFavoriteCount(favorites.length)
@@ -286,7 +297,7 @@ function Header() {
         handleFavoritesUpdated,
       )
     }
-  }, [user, location.pathname])
+  }, [user])
 
   // Charger le nombre d'articles du panier depuis Laravel
   useEffect(() => {
@@ -303,10 +314,10 @@ function Header() {
       }
 
       try {
-        const response = await api.get('/cart')
+        const data = await fetchCart()
 
         if (active) {
-          setCartCount(Number(response.data.total_quantity) || 0)
+          setCartCount(Number(data?.total_quantity) || 0)
         }
       } catch (error) {
         console.error('Erreur chargement compteur panier:', error)
@@ -335,7 +346,7 @@ function Header() {
       active = false
       window.removeEventListener('cart-updated', handleCartUpdated)
     }
-  }, [user, location.pathname])
+  }, [user])
 
   // Fermer le dropdown en cliquant à l'extérieur
   useEffect(() => {
@@ -365,17 +376,23 @@ function Header() {
 
   // Synchroniser avec l'URL
   useEffect(() => {
-    setSearchInput(urlSearch)
-
-    setSelectedCategory(
+    const searchParams = new URLSearchParams(location.search)
+    const nextSearch =
       location.pathname === '/catalogue'
-        ? params.get('category_id') ?? ''
-        : '',
-    )
+        ? searchParams.get('search') ?? ''
+        : ''
+    const nextCategory =
+      location.pathname === '/catalogue'
+        ? searchParams.get('category_id') ?? ''
+        : ''
 
-    setShowCategories(false)
-    setShowSearchCategories(false)
-    setActiveMenu('')
+    queueMicrotask(() => {
+      setSearchInput(nextSearch)
+      setSelectedCategory(nextCategory)
+      setShowCategories(false)
+      setShowSearchCategories(false)
+      setActiveMenu('')
+    })
   }, [location.pathname, location.search])
 
   // Construire les paramètres de recherche
@@ -400,21 +417,26 @@ function Header() {
   function handleSearchChange(event) {
     const query = event.target.value
     setSearchInput(query)
-
-    const searchParams = buildSearchParams(selectedCategory, query)
-    const queryString = searchParams.toString()
-
-    navigate(
-      `/catalogue${queryString ? `?${queryString}` : ''}`,
-      { replace: true },
-    )
-
     setShowCategories(false)
+
+    window.clearTimeout(searchTimerRef.current)
+
+    searchTimerRef.current = window.setTimeout(() => {
+      const searchParams = buildSearchParams(selectedCategory, query)
+      const queryString = searchParams.toString()
+
+      navigate(
+        `/catalogue${queryString ? `?${queryString}` : ''}`,
+        { replace: true },
+      )
+    }, 350)
   }
 
   // Recherche avec le bouton
   function handleSearch(event) {
     event.preventDefault()
+
+    window.clearTimeout(searchTimerRef.current)
 
     const searchParams = buildSearchParams()
     const queryString = searchParams.toString()

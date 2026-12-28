@@ -16,7 +16,7 @@ import {
   CreditCard,
 } from 'lucide-react'
 
-import api from '../services/api'
+import api, { fetchCart, fetchPublicSettings } from '../services/api'
 
 const cities = [
   'Casablanca',
@@ -50,6 +50,7 @@ function Cart() {
   const [submitting, setSubmitting] = useState(false)
   const [checkoutError, setCheckoutError] = useState('')
   const [orderSuccess, setOrderSuccess] = useState(null)
+  const [freeShippingThreshold, setFreeShippingThreshold] = useState(null)
 
   const [form, setForm] = useState({
     first_name: '',
@@ -62,10 +63,38 @@ function Cart() {
     postal_code: '',
   })
 
-  // Méthode de paiement
   const [paymentMethod, setPaymentMethod] = useState('cash_on_delivery')
 
   const navigate = useNavigate()
+
+  // Charger le seuil de livraison gratuite
+  useEffect(() => {
+    let active = true
+
+    fetchPublicSettings()
+      .then((data) => {
+        if (!active) return
+
+        const raw = data?.data?.free_shipping_threshold
+        const value =
+          raw === null || raw === undefined || raw === ''
+            ? null
+            : Number(raw)
+
+        setFreeShippingThreshold(
+          value !== null && Number.isFinite(value) && value >= 0
+            ? value
+            : null
+        )
+      })
+      .catch((error) => {
+        console.error('Erreur chargement paramètres:', error)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [])
 
   // Charger le panier
   useEffect(() => {
@@ -80,12 +109,12 @@ function Cart() {
       }
 
       try {
-        const response = await api.get('/cart')
+        const data = await fetchCart()
 
         if (active) {
           setCartItems(
-            Array.isArray(response.data?.data)
-              ? response.data.data
+            Array.isArray(data?.data)
+              ? data.data
               : []
           )
         }
@@ -152,8 +181,22 @@ function Cart() {
     return total + lineTotal
   }, 0)
 
+  // Livraison gratuite
+  const hasFreeShipping =
+    freeShippingThreshold !== null &&
+    subtotal >= freeShippingThreshold
+
+  // Dans cette version, la livraison est gratuite
   const shippingCost = 0
   const total = subtotal + shippingCost
+
+  // Texte de livraison
+  const shippingLabel =
+    freeShippingThreshold === null
+      ? 'Gratuite'
+      : hasFreeShipping
+        ? 'Gratuite (seuil atteint)'
+        : `Gratuite dès ${formatPrice(freeShippingThreshold)}`
 
   // Défilement vers le haut
   function scrollToTop() {
@@ -323,8 +366,6 @@ function Cart() {
           ? form.custom_city.trim()
           : form.city,
         postal_code: form.postal_code.trim() || null,
-
-        // Méthode de paiement choisie
         payment_method: paymentMethod,
       }
 
@@ -651,7 +692,9 @@ function Cart() {
 
                 <div className="cart-summary-line">
                   <span>Livraison</span>
-                  <strong className="cart-free">Gratuite</strong>
+                  <strong className="cart-free">
+                    {shippingLabel}
+                  </strong>
                 </div>
 
                 <div className="cart-summary-total">
@@ -931,7 +974,9 @@ function Cart() {
 
                 <div className="cart-summary-line checkout-shipping">
                   <span>Livraison</span>
-                  <strong className="cart-free">Gratuite</strong>
+                  <strong className="cart-free">
+                    {shippingLabel}
+                  </strong>
                 </div>
 
                 <div className="cart-summary-total">

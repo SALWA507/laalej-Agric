@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useOutletContext } from 'react-router-dom'
 import {
   AlertTriangle,
   ArrowDownRight,
@@ -11,6 +12,10 @@ import {
   ClipboardCheck,
   FileSpreadsheet,
   FileText,
+  ImageOff,
+  MapPin,
+  Menu,
+  Minus,
   Pencil,
   Package,
   Plus,
@@ -23,11 +28,19 @@ import {
   X,
 } from 'lucide-react'
 
-import api from '../services/api'
+import api, { dedupedGet, fetchAdminStockOverview } from '../services/api'
 import './AdminStock.css'
 
 const PAGE_SIZE = 12
 const JOURNAL_PAGE_SIZE = 10
+
+const ADJUSTMENT_REASONS = [
+  'Inventaire physique',
+  'Casse ou avarie',
+  'Perte',
+  'Retour fournisseur',
+  'Correction de saisie',
+]
 
 const STATUS_LABELS = {
   in_stock: 'En stock',
@@ -358,6 +371,330 @@ function Modal({ title, subtitle, onClose, busy, wide, children }) {
   )
 }
 
+function LocationStockAdjustmentModal({ target, onClose, onSuccess }) {
+  const [productInfo, setProductInfo] = useState(() => target.product || null)
+  const [warehouseInfo, setWarehouseInfo] = useState(() => target.warehouse || null)
+  const [locationInfo, setLocationInfo] = useState(() => target.location || null)
+  const [initialQuantity, setInitialQuantity] = useState(() => Number(target.quantity ?? 0))
+  const [quantity, setQuantity] = useState(() => String(Number(target.quantity ?? 0)))
+  const [reason, setReason] = useState('')
+  const [error, setError] = useState('')
+  const [loadError, setLoadError] = useState('')
+  const [loadingBalance, setLoadingBalance] = useState(true)
+  const [balanceConfirmed, setBalanceConfirmed] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [imageFailed, setImageFailed] = useState(false)
+  const [idempotencyKey] = useState(makeKey)
+  const touchedRef = useRef(false)
+
+  useEffect(() => {
+    let active = true
+
+    const search = target.product?.reference || target.product?.name || ''
+
+    api
+      .get('/admin/stock/products', {
+        params: {
+          ...(search ? { search } : {}),
+          ...(target.warehouseId ? { warehouse_id: target.warehouseId } : {}),
+          per_page: 100,
+        },
+      })
+      .then((response) => {
+        if (!active) return
+
+        const rawRows = getPayloadList(response)
+        const matchRow =
+          rawRows.find(
+            (row) => target.balanceId && row.id === Number(target.balanceId)
+          ) ||
+          rawRows.find((row) => {
+            const normalized = normalizeProductRow(row)
+
+            return (
+              normalized.productId === Number(target.productId) &&
+              normalized.warehouseId === Number(target.warehouseId) &&
+              (target.locationId
+                ? normalized.locationId === Number(target.locationId)
+                : normalized.locationId === null)
+            )
+          })
+
+        if (!matchRow) {
+          setLoadingBalance(false)
+          setBalanceConfirmed(false)
+          setLoadError('Stock indisponible pour ce produit dans ce dépôt et cet emplacement.')
+          return
+        }
+
+        const match = normalizeProductRow(matchRow)
+
+        setProductInfo({
+          name: match.name,
+          brand: match.brand,
+          reference: match.reference,
+          image_url: matchRow.product?.image_url ?? target.product?.image_url ?? null,
+        })
+        setWarehouseInfo(match.warehouse || target.warehouse || null)
+        setLocationInfo(match.location || target.location || null)
+        setInitialQuantity(match.quantity)
+        if (!touchedRef.current) setQuantity(String(match.quantity))
+        setLoadError('')
+        setBalanceConfirmed(true)
+        setLoadingBalance(false)
+      })
+      .catch((fetchError) => {
+        if (!active) return
+
+        setLoadingBalance(false)
+        setBalanceConfirmed(false)
+        setLoadError(describeApiError(fetchError))
+      })
+
+    return () => {
+      active = false
+    }
+  }, [target])
+
+  const quantityNumber = quantity === '' ? NaN : Number(quantity)
+  const isValidQuantity = Number.isInteger(quantityNumber) && quantityNumber >= 0
+  const delta = isValidQuantity ? quantityNumber - initialQuantity : 0
+  const tone = delta > 0 ? 'positive' : delta < 0 ? 'negative' : ''
+  const depotLabel =
+    warehouseInfo?.code === 'CAS'
+      ? 'Casa'
+      : warehouseInfo?.code === 'MEK'
+        ? 'Meknès'
+        : warehouseInfo?.name || 'Dépôt non renseigné'
+  const locationLabel =
+    locationInfo?.name || locationInfo?.code || 'Emplacement non assigné'
+
+  const summaryText =
+    quantity === '' || !isValidQuantity
+      ? `Saisissez la quantité réelle (Stock actuel : ${formatNumber(initialQuantity)})`
+      : delta === 0
+        ? `Aucun écart (Stock actuel : ${formatNumber(initialQuantity)})`
+        : delta > 0
+          ? `+${formatNumber(delta)} unité(s) ajoutée(s) · Stock actuel : ${formatNumber(initialQuantity)} → Nouveau stock : ${formatNumber(quantityNumber)}`
+          : `-${formatNumber(Math.abs(delta))} unité(s) retirée(s) · Stock actuel : ${formatNumber(initialQuantity)} → Nouveau stock : ${formatNumber(quantityNumber)}`
+
+  const adjustQuantity = (amount) => {
+    touchedRef.current = true
+    setError('')
+    setQuantity((current) => {
+      const next = Math.max(0, Math.floor(Number(current) || 0) + amount)
+
+      return String(next)
+    })
+  }
+
+  const handleQuantityChange = (event) => {
+    const raw = event.target.value
+
+    touchedRef.current = true
+    setError('')
+
+    if (raw === '') {
+      setQuantity('')
+
+      return
+    }
+
+    const next = Math.floor(Number(raw))
+
+    if (!Number.isFinite(next)) return
+
+    setQuantity(String(Math.max(0, next)))
+  }
+
+  const handleSubmit = async (event) => {
+    event.preventDefault()
+
+    if (busy || loadingBalance) return
+
+    if (!target.productId || !target.warehouseId) {
+      setError('Produit ou dépôt introuvable pour cet ajustement.')
+      return
+    }
+
+    if (!balanceConfirmed) {
+      setError(loadError || 'Stock indisponible pour ce produit.')
+      return
+    }
+
+    if (!isValidQuantity) {
+      setError('Saisissez une quantité entière positive.')
+      return
+    }
+
+    if (delta === 0) {
+      setError('Aucun écart entre le stock actuel et la nouvelle quantité.')
+      return
+    }
+
+    if (!reason.trim()) {
+      setError("Le motif de l'ajustement est obligatoire.")
+      return
+    }
+
+    setBusy(true)
+    setError('')
+
+    try {
+      const response = await api.post('/admin/stock/adjustments', {
+        product_id: Number(target.productId),
+        warehouse_id: Number(target.warehouseId),
+        location_id: target.locationId ? Number(target.locationId) : null,
+        direction: delta > 0 ? 'in' : 'out',
+        quantity: Math.abs(delta),
+        reason: reason.trim(),
+        idempotency_key: idempotencyKey,
+      })
+
+      setBusy(false)
+      onSuccess(response.data?.message || 'Ajustement de stock appliqué avec succès.')
+    } catch (submitError) {
+      setError(describeApiError(submitError))
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Modal
+      title="Ajustement du Stock"
+      subtitle="Mise à jour rapide de l'inventaire en rayon"
+      onClose={onClose}
+      busy={busy}
+    >
+      <form onSubmit={handleSubmit}>
+        <div className="admin-stock-adjust-product">
+          <div className="admin-stock-adjust-thumb">
+            {productInfo?.image_url && !imageFailed ? (
+              <img
+                src={productInfo.image_url}
+                alt={productInfo.name || 'Produit'}
+                onError={() => setImageFailed(true)}
+              />
+            ) : (
+              <ImageOff size={22} />
+            )}
+          </div>
+
+          <div className="admin-stock-adjust-copy">
+            <strong>{productInfo?.name || '—'}</strong>
+            <span>
+              {productInfo?.brand || 'Marque non renseignée'} · Réf.{' '}
+              {productInfo?.reference || '—'}
+            </span>
+            <span className="admin-stock-adjust-location">
+              <MapPin size={13} />
+              Dépôt : {depotLabel} · Emplacement : {locationLabel}
+            </span>
+          </div>
+        </div>
+
+        <div className="admin-stock-adjust-quantity">
+          <label htmlFor="admin-stock-location-quantity">
+            Quantité en stock réel
+          </label>
+          <div className="admin-stock-quantity-stepper">
+            <button
+              type="button"
+              onClick={() => adjustQuantity(-1)}
+              disabled={busy || !isValidQuantity || quantityNumber <= 0}
+              aria-label="Diminuer la quantité"
+            >
+              <Minus size={16} />
+            </button>
+            <input
+              id="admin-stock-location-quantity"
+              type="number"
+              min="0"
+              step="1"
+              inputMode="numeric"
+              value={quantity}
+              onChange={handleQuantityChange}
+              disabled={busy || loadingBalance}
+              aria-label="Quantité en stock réel"
+            />
+            <button
+              type="button"
+              onClick={() => adjustQuantity(1)}
+              disabled={busy || loadingBalance || !isValidQuantity}
+              aria-label="Augmenter la quantité"
+            >
+              <Plus size={16} />
+            </button>
+          </div>
+
+          <div className="admin-stock-quantity-shortcuts">
+            {[-10, -5, 5, 10, 20].map((step) => (
+              <button
+                key={step}
+                type="button"
+                onClick={() => adjustQuantity(step)}
+                disabled={busy || loadingBalance}
+              >
+                {step > 0 ? `+${step}` : step}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className={`admin-stock-adjust-summary ${tone}`}>
+          {summaryText}
+        </div>
+
+        <label className="admin-stock-adjust-reason">
+          Motif de l'ajustement *
+          <select
+            value={reason}
+            onChange={(event) => {
+              setReason(event.target.value)
+              setError('')
+            }}
+            disabled={busy}
+          >
+            <option value="">Sélectionnez un motif</option>
+            {ADJUSTMENT_REASONS.map((option) => (
+              <option key={option} value={option}>
+                {option}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        {loadError && (
+          <div className="admin-stock-form-error" role="alert">
+            {loadError}
+          </div>
+        )}
+
+        {error && (
+          <div className="admin-stock-form-error" role="alert">
+            {error}
+          </div>
+        )}
+
+        <div className="admin-stock-modal-actions">
+          <button
+            type="button"
+            className="secondary"
+            onClick={onClose}
+            disabled={busy}
+          >
+            Annuler
+          </button>
+          <button type="submit" disabled={busy || loadingBalance || !balanceConfirmed}>
+            <ClipboardCheck size={15} />
+            {busy ? 'Enregistrement...' : 'Enregistrer le stock'}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  )
+}
+
 function Pagination({ pagination, loading, onChange }) {
   if (!pagination) return null
 
@@ -390,6 +727,7 @@ function Pagination({ pagination, loading, onChange }) {
 }
 
 function AdminStock() {
+  const { openSidebar } = useOutletContext() || {}
   const [overview, setOverview] = useState(null)
   const [overviewLoading, setOverviewLoading] = useState(true)
   const [overviewError, setOverviewError] = useState('')
@@ -451,10 +789,10 @@ function AdminStock() {
 
   const fetchOverview = useCallback(async () => {
     try {
-      const response = await api.get('/admin/stock/overview')
+      const response = await fetchAdminStockOverview()
 
       setOverviewError('')
-      setOverview(response.data?.data ?? null)
+      setOverview(response?.data ?? null)
     } catch (error) {
       setOverviewError(describeApiError(error))
     } finally {
@@ -464,10 +802,10 @@ function AdminStock() {
 
   const fetchCatalogs = useCallback(async () => {
     const results = await Promise.allSettled([
-      api.get('/admin/stock/warehouses'),
-      api.get('/admin/stock/locations'),
-      api.get('/admin/stock/suppliers'),
-      api.get('/admin/stock/products', { params: { per_page: 100 } }),
+      dedupedGet('/admin/stock/warehouses'),
+      dedupedGet('/admin/stock/locations'),
+      dedupedGet('/admin/stock/suppliers'),
+      dedupedGet('/admin/stock/products', { params: { per_page: 100 } }),
     ])
 
     const valueAt = (index) =>
@@ -697,6 +1035,26 @@ function AdminStock() {
     [locations, locationWarehouseFilter]
   )
 
+  const locationProducts = useMemo(
+    () => productOptions.filter((row) => row?.warehouse?.id),
+    [productOptions]
+  )
+
+  const visibleLocationProducts = useMemo(
+    () =>
+      locationProducts.filter(
+        (row) =>
+          !locationWarehouseFilter ||
+          String(row.warehouse.id) === String(locationWarehouseFilter)
+      ),
+    [locationProducts, locationWarehouseFilter]
+  )
+
+  const warehouseProductCount = (warehouseId) =>
+    locationProducts.filter(
+      (row) => String(row.warehouse.id) === String(warehouseId)
+    ).length
+
   const chartRows = useMemo(
     () =>
       (overview?.monthly_chart || []).map((row) => ({
@@ -833,6 +1191,24 @@ function AdminStock() {
     })
     setModalError('')
     setModal({ type: 'reception' })
+  }
+
+  const openLocationAdjustmentModal = (row) => {
+    setForm({})
+    setModalError('')
+    setModal({
+      type: 'location-adjustment',
+      target: {
+        balanceId: row.id ?? null,
+        productId: row.product?.id ?? null,
+        warehouseId: row.warehouse?.id ?? null,
+        locationId: row.location?.id ?? null,
+        quantity: Number(row.quantity ?? 0),
+        product: row.product || null,
+        warehouse: row.warehouse || null,
+        location: row.location || null,
+      },
+    })
   }
 
   const openAdjustmentModal = (product = null) => {
@@ -1145,7 +1521,7 @@ function AdminStock() {
     const delta = counted - recorded
 
     if (delta === 0) {
-      setModalError('Aucun écart constaté entre le solde enregistré et le comptage.')
+      setModalError('àun écart constaté entre le solde enregistré et le comptage.')
       return
     }
 
@@ -1292,7 +1668,7 @@ function AdminStock() {
       tone: 'red',
     },
     {
-      label: 'Valeur Marchande',
+      label: 'Valeur Marchande (Vente)',
       value: formatMoney(saleValue),
       meta:
         unvaluedUnits > 0
@@ -1320,20 +1696,33 @@ function AdminStock() {
   return (
     <main className="admin-stock-page">
       <header className="admin-stock-header">
-        <div>
-          <span className="admin-stock-eyebrow">LOGISTIQUE &amp; STOCK</span>
-          <h1>Gestion Avancée de Stock &amp; Entrepôts</h1>
-          <p>
-            Pilotage des dépôts, casiers et mouvements réels de Laalej Agricole.
-          </p>
+        <div className="admin-stock-header-main">
+          <button type="button" className="admin-stock-mobile-menu" onClick={openSidebar} aria-label="Ouvrir le menu">
+            <Menu size={18} />
+          </button>
+          <div className="admin-stock-heading">
+            <p className="admin-stock-eyebrow">LOGISTIQUE &amp; PIÈCES DÉTACHÉES</p>
+            <h1>Gestion des Stocks &amp; Entrepôts</h1>
+            <p>Surveillez vos niveaux de stock, vos emplacements et l'historique des mouvements.</p>
+          </div>
         </div>
 
         <div className="admin-stock-header-actions">
-          <button type="button" className="ghost" onClick={exportStock}>
-            <FileSpreadsheet size={15} /> Exporter
+          <button type="button" className="admin-stock-action-btn" onClick={() => openAdjustmentModal()}>
+            <ClipboardCheck size={15} />
+            <span>Ajustement d'inventaire</span>
           </button>
-          <button type="button" className="primary" onClick={openProductModal}>
-            <Plus size={15} /> Nouveau produit
+          <button type="button" className="admin-stock-action-btn" onClick={exportStock}>
+            <FileSpreadsheet size={15} />
+            <span>Exporter Flux (Excel)</span>
+          </button>
+          <button type="button" className="admin-stock-action-btn" onClick={openReport} disabled={reportLoading}>
+            <FileText size={15} />
+            <span>{reportLoading ? 'Génération...' : 'Fiche Audit (PDF)'}</span>
+          </button>
+          <button type="button" className="admin-stock-action-btn primary" onClick={openReceptionModal}>
+            <Truck size={15} />
+            <span>Réception Fournisseur</span>
           </button>
         </div>
       </header>
@@ -1348,590 +1737,279 @@ function AdminStock() {
         </div>
       )}
 
-      {overviewError && (
-        <div className="admin-stock-banner" role="alert">
-          <AlertTriangle size={16} />
-          <span>{overviewError}</span>
-          <button
-            type="button"
-            onClick={() => {
-              setOverviewLoading(true)
-              fetchOverview()
-            }}
-          >
-            <RefreshCw size={14} /> Réessayer
-          </button>
-        </div>
-      )}
-
-      {catalogError && (
-        <div className="admin-stock-banner" role="alert">
-          <AlertTriangle size={16} />
-          <span>{catalogError}</span>
-          <button type="button" onClick={fetchCatalogs}>
-            <RefreshCw size={14} /> Réessayer
-          </button>
-        </div>
-      )}
-
-      <section className="admin-stock-section admin-stock-overview-section" aria-labelledby="stock-overview-title">
-        <header className="admin-stock-section-heading">
-          <div>
-            <span className="admin-stock-section-index">01 / Vue consolidée</span>
-            <h2 id="stock-overview-title">Gestion des Stocks &amp; Entrepôts</h2>
-            <p>Soldes, valorisations et mouvements issus de la base réelle.</p>
-          </div>
-        </header>
-
-        <div className="admin-stock-kpis" aria-label="Indicateurs des stocks">
-        {kpis.map(({ label, value, meta, icon: Icon, tone }) => (
-          <article key={label} className={`admin-stock-kpi tone-${tone}`}>
-            <div className="admin-stock-kpi-icon"><Icon size={19} /></div>
-            <div>
-              <span>{label}</span>
-              <strong>{overviewLoading && !overview ? '—' : value}</strong>
-              <small>{meta}</small>
+      {(overviewError || catalogError) && (
+        <div className="admin-stock-alerts-stack">
+          {overviewError && (
+            <div className="admin-stock-banner" role="alert">
+              <AlertTriangle size={16} />
+              <span>{overviewError}</span>
+              <button type="button" onClick={() => { setOverviewLoading(true); fetchOverview(); }}>
+                <RefreshCw size={14} /> Réessayer
+              </button>
             </div>
+          )}
+          {catalogError && (
+            <div className="admin-stock-banner" role="alert">
+              <AlertTriangle size={16} />
+              <span>{catalogError}</span>
+              <button type="button" onClick={fetchCatalogs}>
+                <RefreshCw size={14} /> Réessayer
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      <section className="admin-stock-kpis" aria-label="Indicateurs des stocks">
+        {kpis.map(({ label, value, icon: Icon, tone }) => (
+          <article key={label} className={`admin-stock-kpi tone-${tone}`}>
+            <div className="admin-stock-kpi-body">
+              <span className="admin-stock-kpi-label">{label}</span>
+              <strong className="admin-stock-kpi-value">{overviewLoading && !overview ? '—' : value}</strong>
+            </div>
+            <div className="admin-stock-kpi-icon"><Icon size={18} /></div>
           </article>
         ))}
-        </div>
       </section>
 
-      <details className="admin-stock-advanced">
-        <summary>Analyses avancées</summary>
-
-        <section className="admin-stock-panel admin-stock-chart-panel">
+      <section className="admin-stock-panel admin-stock-journal-panel" aria-labelledby="stock-journal-title">
         <header className="admin-stock-panel-header">
-          <div>
-            <h2>Flux d’entrées / sorties (30 derniers jours)</h2>
-            <p>Quantités réelles issues du journal des mouvements de stock.</p>
-          </div>
-          <div className="admin-stock-legend">
-            <span><i className="legend-in" /> Entrées</span>
-            <span><i className="legend-out" /> Sorties</span>
-          </div>
-        </header>
-
-        {overviewLoading && !overview ? (
-          <div className="admin-stock-state">Chargement du graphique...</div>
-        ) : overviewError && !overview ? (
-          <div className="admin-stock-state error" role="alert">{overviewError}</div>
-        ) : chartRows.length === 0 ? (
-          <div className="admin-stock-state">Aucun flux enregistré sur la période.</div>
-        ) : (
-          <div className="admin-stock-chart">
-            <div className="admin-stock-chart-axis">
-              <span>{formatNumber(chartMax)}</span>
-              <span>{formatNumber(chartMax / 2)}</span>
-              <span>0</span>
-            </div>
-            <div className="admin-stock-chart-bars">
-              {chartRows.map((row, index) => (
-                <div className="admin-stock-chart-group" key={row.date}>
-                  <div className="admin-stock-chart-pair">
-                    <span
-                      className="admin-stock-bar in"
-                      style={{ height: `${Math.max((row.inQuantity / chartMax) * 100, row.inQuantity ? 3 : 1)}%` }}
-                      title={`${formatDate(row.date)} · Entrées : ${formatNumber(row.inQuantity)}`}
-                    />
-                    <span
-                      className="admin-stock-bar out"
-                      style={{ height: `${Math.max((row.outQuantity / chartMax) * 100, row.outQuantity ? 3 : 1)}%` }}
-                      title={`${formatDate(row.date)} · Sorties : ${formatNumber(row.outQuantity)}`}
-                    />
-                  </div>
-                  {index % 5 === 0 && (
-                    <small>{new Date(`${row.date}T00:00:00`).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' })}</small>
-                  )}
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-      </section>
-
-      <section className="admin-stock-two-grid">
-        <article className="admin-stock-panel">
-          <header className="admin-stock-panel-header">
+          <div className="admin-stock-panel-title-wrap">
+            <span className="admin-stock-panel-icon"><RefreshCw size={16} /></span>
             <div>
-              <h2>Répartition par entrepôt</h2>
-              <p>Quantités et valorisations consolidées par dépôt.</p>
+              <h2 id="stock-journal-title">Journal des Mouvements</h2>
+              <p>Historique complet des flux</p>
             </div>
-          </header>
-
-          {warehouseCards.length === 0 ? (
-            <div className="admin-stock-state">Aucun entrepôt enregistré.</div>
-          ) : (
-            <div className="admin-stock-warehouse-cards">
-              {warehouseCards.map((warehouse) => (
-                <div className="admin-stock-warehouse-card" key={warehouse.id ?? warehouse.name}>
-                  <div className="admin-stock-warehouse-icon"><Warehouse size={17} /></div>
-                  <div className="admin-stock-warehouse-info">
-                    <strong>{warehouse.name}</strong>
-                    <span>
-                      {warehouse.code !== '—' ? `${warehouse.code} · ` : ''}
-                      {warehouse.city !== '—' ? warehouse.city : 'Ville non renseignée'}
-                    </span>
-                  </div>
-                  <div className="admin-stock-warehouse-values">
-                    <strong>{formatNumber(warehouse.quantity)} unités</strong>
-                    <span>
-                      {warehouse.purchaseValue === null
-                        ? 'PUMP non renseigné'
-                        : `Achats ${formatMoney(warehouse.purchaseValue)}`}
-                    </span>
-                    {warehouse.saleValue !== null && (
-                      <span>Vente {formatMoney(warehouse.saleValue)}</span>
-                    )}
-                    {warehouse.locationCount !== null && (
-                      <span>{formatNumber(warehouse.locationCount)} casier(s)</span>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </article>
-
-        <article className="admin-stock-panel">
-          <header className="admin-stock-panel-header">
-            <div>
-              <h2>Répartition par marque</h2>
-              <p>Références et valorisation des stocks par marque.</p>
-            </div>
-          </header>
-
-          {brandCards.length === 0 ? (
-            <div className="admin-stock-state">Aucune marque renseignée.</div>
-          ) : (
-            <div className="admin-stock-table-wrap compact">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Marque</th>
-                    <th>Références</th>
-                    <th>Unités</th>
-                    <th>Valeur achat</th>
-                    <th>Valeur vente</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {brandCards.map((brand, index) => (
-                    <tr key={`${brand.brand}-${index}`}>
-                      <td><strong>{brand.brand}</strong></td>
-                      <td>{brand.productsCount === null ? '—' : formatNumber(brand.productsCount)}</td>
-                      <td>{brand.quantity === null ? '—' : formatNumber(brand.quantity)}</td>
-                      <td>{brand.purchaseValue === null ? '—' : formatMoney(brand.purchaseValue)}</td>
-                      <td>{brand.saleValue === null ? '—' : formatMoney(brand.saleValue)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </article>
-      </section>
-
-      <section className="admin-stock-two-grid">
-        <article className="admin-stock-panel">
-          <header className="admin-stock-panel-header">
-            <div>
-              <h2>Alertes stock</h2>
-              <p>Produits à surveiller, classés par stock croissant.</p>
-            </div>
-            <button type="button" onClick={() => openAdjustmentModal()}>
-              <ClipboardCheck size={14} /> Nouvel ajustement
-            </button>
-          </header>
-
-          {overviewLoading && !overview ? (
-            <div className="admin-stock-state">Chargement des alertes...</div>
-          ) : lowStockRows.length === 0 ? (
-            <div className="admin-stock-state success">
-              <CheckCircle2 size={20} />
-              <strong>Aucune alerte stock</strong>
-              <span>Les niveaux de stock sont suffisants.</span>
-            </div>
-          ) : (
-            <ul className="admin-stock-alert-list">
-              {lowStockRows.map((product) => (
-                <li key={product.id}>
-                  <div className={`admin-stock-alert-icon ${Number(product.stock) <= 0 ? 'critical' : 'warning'}`}>
-                    <AlertTriangle size={15} />
-                  </div>
-                  <div className="admin-stock-alert-info">
-                    <strong>{product.name}</strong>
-                    <span>
-                      {product.reference || 'Sans référence'}
-                      {product.brand ? ` · ${product.brand}` : ''}
-                    </span>
-                  </div>
-                  <span className="admin-stock-stock-badge">
-                    {formatNumber(product.stock)} en stock
-                  </span>
-                  <button type="button" onClick={() => openAdjustmentModal({
-                    productId: product.id,
-                    quantity: Number(product.stock),
-                    warehouseId: warehouses[0]?.id || '',
-                  })}>
-                    Ajuster
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </article>
-
-        <article className="admin-stock-panel">
-          <header className="admin-stock-panel-header">
-            <div>
-              <h2>Derniers mouvements</h2>
-              <p>Cinq dernières opérations enregistrées.</p>
-            </div>
-            <button type="button" onClick={() => setJournalTab('movements')}>
-              Voir le journal
-            </button>
-          </header>
-
-          {overviewLoading && !overview ? (
-            <div className="admin-stock-state">Chargement des mouvements...</div>
-          ) : recentMovements.length === 0 ? (
-            <div className="admin-stock-state">Aucun mouvement enregistré.</div>
-          ) : (
-            <ul className="admin-stock-movement-list">
-              {recentMovements.map((movement) => (
-                <li key={movement.id}>
-                  <span className={`admin-stock-movement-arrow ${movement.tone}`}>
-                    {movement.tone === 'in' ? (
-                      <ArrowUpRight size={15} />
-                    ) : movement.tone === 'out' ? (
-                      <ArrowDownRight size={15} />
-                    ) : (
-                      <ArrowLeftRight size={15} />
-                    )}
-                  </span>
-                  <div>
-                    <strong>{movement.productName}</strong>
-                    <span>
-                      {MOVEMENT_LABELS[movement.movementType] || movement.movementType} ·{' '}
-                      {formatDate(movement.occurredAt, true)}
-                    </span>
-                  </div>
-                  <span className="admin-stock-movement-qty">
-                    {movement.tone === 'out' ? '-' : movement.tone === 'in' ? '+' : ''}
-                    {formatNumber(movement.quantity)}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </article>
-      </section>
-      </details>
-
-      <section className="admin-stock-section admin-stock-locations-section" aria-labelledby="stock-locations-title">
-        <header className="admin-stock-section-heading">
-          <div>
-            <span className="admin-stock-section-index">03 / Implantation</span>
-            <h2 id="stock-locations-title">Emplacements &amp; Casiers Entrepôts</h2>
-            <p>Dépôts actifs, casiers rattachés et filtre rapide par site.</p>
           </div>
-          <div className="admin-stock-section-actions">
-            <button type="button" onClick={() => openWarehouseModal()}>
-              <Plus size={14} /> Nouvel entrepôt
-            </button>
-            <button type="button" onClick={() => openLocationModal()}>
-              <Plus size={14} /> Nouveau casier
-            </button>
-          </div>
-        </header>
-
-        <div className="admin-stock-two-grid">
-        <article className="admin-stock-panel">
-          <header className="admin-stock-panel-header">
-            <div>
-              <h3>Entrepôts</h3>
-              <p>Dépôts actifs et nombre de casiers rattachés.</p>
-            </div>
-          </header>
-
-          <div className="admin-stock-table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Entrepôt</th>
-                  <th>Code</th>
-                  <th>Ville</th>
-                  <th>Casiers</th>
-                  <th>Statut</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {warehouses.length === 0 ? (
-                  <tr><td colSpan="6" className="admin-stock-empty-row">Aucun entrepôt enregistré.</td></tr>
-                ) : (
-                  warehouses.map((warehouse) => (
-                    <tr key={warehouse.id}>
-                      <td><strong>{warehouse.name}</strong></td>
-                      <td>{warehouse.code || '—'}</td>
-                      <td>{warehouse.city || '—'}</td>
-                      <td>{formatNumber(warehouse.locations_count ?? warehouse.location_count ?? 0)}</td>
-                      <td>
-                        <span className={`admin-stock-status ${warehouse.is_active === false ? 'inactive' : 'active'}`}>
-                          {warehouse.is_active === false ? 'Inactif' : 'Actif'}
-                        </span>
-                      </td>
-                      <td>
-                        <div className="admin-stock-row-actions">
-                          <button type="button" aria-label={`Modifier ${warehouse.name}`} onClick={() => openWarehouseModal(warehouse)}>
-                            <Pencil size={13} />
-                          </button>
-                          <button type="button" className="danger" aria-label={`Supprimer ${warehouse.name}`} onClick={() => openDeleteModal('warehouse', warehouse)}>
-                            <Trash2 size={13} />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        </article>
-
-        <article className="admin-stock-panel">
-          <header className="admin-stock-panel-header">
-            <div>
-              <h3>Casiers par dépôt</h3>
-              <p>Traçabilité des positions de stock dans chaque dépôt.</p>
-            </div>
-          </header>
-
-          <div className="admin-stock-depot-tabs" role="group" aria-label="Filtrer les casiers par dépôt">
-            <button
-              type="button"
-              className={locationWarehouseFilter === '' ? 'active' : ''}
-              onClick={() => setLocationWarehouseFilter('')}
-            >
-              Tous
-            </button>
-            {warehouses.map((warehouse) => (
-              <button
-                type="button"
-                key={warehouse.id}
-                className={String(locationWarehouseFilter) === String(warehouse.id) ? 'active' : ''}
-                onClick={() => setLocationWarehouseFilter(warehouse.id)}
-              >
-                {warehouse.code === 'CAS'
-                  ? 'Casa'
-                  : warehouse.code === 'MEK'
-                    ? 'Meknès'
-                    : warehouse.name}
-              </button>
-            ))}
-          </div>
-
-          <div className="admin-stock-table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Casier</th>
-                  <th>Code</th>
-                  <th>Entrepôt</th>
-                  <th>Statut</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {visibleLocations.length === 0 ? (
-                  <tr><td colSpan="5" className="admin-stock-empty-row">Aucun casier enregistré.</td></tr>
-                ) : (
-                  visibleLocations.map((location) => (
-                    <tr key={location.id}>
-                      <td>
-                        <strong>{location.name}</strong>
-                        {location.description && <small>{location.description}</small>}
-                      </td>
-                      <td>{location.code || '—'}</td>
-                      <td>{location.warehouse?.name || warehouses.find((warehouse) => warehouse.id === location.warehouse_id)?.name || '—'}</td>
-                      <td>
-                        <span className={`admin-stock-status ${location.is_active === false ? 'inactive' : 'active'}`}>
-                          {location.is_active === false ? 'Inactif' : 'Actif'}
-                        </span>
-                      </td>
-                      <td>
-                        <div className="admin-stock-row-actions">
-                          <button type="button" aria-label={`Modifier ${location.name}`} onClick={() => openLocationModal(location)}>
-                            <Pencil size={13} />
-                          </button>
-                          <button type="button" className="danger" aria-label={`Supprimer ${location.name}`} onClick={() => openDeleteModal('location', location)}>
-                            <Trash2 size={13} />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        </article>
-        </div>
-      </section>
-
-      <section className="admin-stock-section admin-stock-panel admin-stock-products-section" aria-labelledby="stock-products-title">
-        <header className="admin-stock-panel-header">
-          <div>
-            <span className="admin-stock-section-index">04 / Références</span>
-            <h2 id="stock-products-title">Tableau des produits</h2>
-            <p>Soldes par produit, entrepôt et emplacement, issus de la base réelle.</p>
-          </div>
-          <button type="button" onClick={() => fetchProducts(productFilters, productPage)}>
-            <RefreshCw size={14} /> Actualiser
+          <button type="button" className="admin-stock-link-btn" onClick={() => { setJournalTab('movements'); setMovementPage(1); }}>
+            Voir tout l'historique
           </button>
         </header>
 
-        <div className="admin-stock-filters">
-          <label className="admin-stock-search">
-            <Search size={15} />
-            <input
-              value={productFilters.search}
-              onChange={(event) => changeProductFilter('search', event.target.value)}
-              placeholder="Produit, référence ou marque..."
-            />
-          </label>
-          <select
-            value={productFilters.brand}
-            onChange={(event) => changeProductFilter('brand', event.target.value)}
-            aria-label="Filtrer par marque"
-          >
-            <option value="">Toutes les marques</option>
-            {brandOptions.map((brand) => (
-              <option key={brand} value={brand}>{brand}</option>
-            ))}
-          </select>
-          <select
-            value={productFilters.warehouse_id}
-            onChange={(event) => changeProductFilter('warehouse_id', event.target.value)}
-            aria-label="Filtrer par entrepôt"
-          >
-            <option value="">Tous les entrepôts</option>
-            {warehouses.map((warehouse) => (
-              <option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>
-            ))}
-          </select>
-          <select
-            value={productFilters.status}
-            onChange={(event) => changeProductFilter('status', event.target.value)}
-            aria-label="Filtrer par statut de stock"
-          >
-            {STATUS_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>{option.label}</option>
-            ))}
-          </select>
-          {(productFilters.search || productFilters.brand || productFilters.warehouse_id || productFilters.status) && (
-            <button
-              type="button"
-              className="admin-stock-reset"
-              onClick={() => {
-                setProductsLoading(true)
-                setProductPage(1)
-                setProductFilters({ search: '', brand: '', warehouse_id: '', status: '' })
-              }}
-            >
-              <X size={13} /> Réinitialiser
-            </button>
+        <div className="admin-stock-journal-tools">
+          <div className="admin-stock-tabs admin-stock-journal-tabs">
+            <button type="button" className={journalTab === 'movements' ? 'active' : ''} onClick={() => { if (journalTab !== 'movements') setJournalLoading(true); setJournalTab('movements'); }}>Mouvements</button>
+            <button type="button" className={journalTab === 'receptions' ? 'active' : ''} onClick={() => { if (journalTab !== 'receptions') setJournalLoading(true); setJournalTab('receptions'); }}>Réceptions</button>
+            <button type="button" className={journalTab === 'adjustments' ? 'active' : ''} onClick={() => { if (journalTab !== 'adjustments') setJournalLoading(true); setJournalTab('adjustments'); }}>Ajustements</button>
+          </div>
+          {journalTab === 'movements' && (
+            <label className="admin-stock-inline-search">
+              <Search size={14} />
+              <input value={movementFilters.search} onChange={(event) => changeMovementFilter('search', event.target.value)} placeholder="Rechercher un mouvement..." />
+            </label>
           )}
         </div>
 
-        {productsError && (
+        {journalError && (
           <div className="admin-stock-banner inline" role="alert">
-            <AlertTriangle size={15} /> {productsError}
-            <button type="button" onClick={() => fetchProducts(productFilters, productPage)}>Réessayer</button>
+            <AlertTriangle size={15} /> {journalError}
           </div>
         )}
 
-        <div className="admin-stock-table-wrap">
-          <table className="admin-stock-products-table">
+        <div className="admin-stock-table-scroll">
+          {journalTab === 'movements' && (
+            <table className="admin-stock-table">
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Type</th>
+                  <th>Produit</th>
+                  <th>Trajet</th>
+                  <th>Qté</th>
+                  <th>Document</th>
+                  <th>Utilisateur</th>
+                </tr>
+              </thead>
+              <tbody>
+                {movementsLoading && movements.length === 0 && !movementsError ? (
+                  <tr><td colSpan="7" className="admin-stock-empty-row">Chargement des mouvements...</td></tr>
+                ) : movements.length === 0 && !movementsError ? (
+                  <tr><td colSpan="7" className="admin-stock-empty-row">àun mouvement enregistré.</td></tr>
+                ) : (
+                  movements.map((movement) => (
+                    <tr key={movement.id}>
+                      <td>{formatDate(movement.occurredAt, true)}</td>
+                      <td>
+                        <span className={`admin-stock-movement-tag ${movement.tone}`}>
+                          {MOVEMENT_LABELS[movement.movementType] || movement.movementType}
+                        </span>
+                      </td>
+                      <td>
+                        <strong>{movement.productName}</strong>
+                        <small>{movement.productReference}</small>
+                      </td>
+                      <td>
+                        <span>{movement.source} → {movement.destination}</span>
+                        <small>{movement.fromLocationName !== '—' ? movement.fromLocationName : '—'}{movement.toLocationName !== '—' ? ` → ${movement.toLocationName}` : ''}</small>
+                      </td>
+                      <td><strong>{formatNumber(movement.quantity)}</strong></td>
+                      <td>{movement.documentNumber}</td>
+                      <td>{movement.userName}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          )}
+
+          {journalTab === 'receptions' && (
+            <table className="admin-stock-table">
+              <thead>
+                <tr>
+                  <th>Référence</th>
+                  <th>Fournisseur</th>
+                  <th>Entrepôt</th>
+                  <th>Réception</th>
+                  <th>Lignes</th>
+                  <th>Coût total</th>
+                </tr>
+              </thead>
+              <tbody>
+                {journalLoading && receptions.length === 0 && !journalError ? (
+                  <tr><td colSpan="6" className="admin-stock-empty-row">Chargement des réceptions...</td></tr>
+                ) : receptions.length === 0 && !journalError ? (
+                  <tr><td colSpan="6" className="admin-stock-empty-row">àune réception enregistrée.</td></tr>
+                ) : (
+                  receptions.map((reception) => (
+                    <tr key={reception.id}>
+                      <td>
+                        <strong>{reception.reference_number || reception.document_number || `REC-${reception.id}`}</strong>
+                        {(reception.supplier_invoice_number || reception.document_number) && <small>BL {reception.supplier_invoice_number || reception.document_number}</small>}
+                      </td>
+                      <td>{reception.supplier?.name || reception.supplier_name || '—'}</td>
+                      <td>{reception.warehouse?.name || reception.warehouse_name || '—'}</td>
+                      <td>{formatDate(reception.received_at, true)}</td>
+                      <td>{formatNumber(reception.items?.length ?? reception.items_count ?? 0)}</td>
+                      <td>{reception.total_cost === null || reception.total_cost === undefined ? '—' : formatMoney(reception.total_cost)}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          )}
+
+          {journalTab === 'adjustments' && (
+            <table className="admin-stock-table">
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Produit</th>
+                  <th>Entrepôt / casier</th>
+                  <th>Écart</th>
+                  <th>Motif</th>
+                  <th>Utilisateur</th>
+                </tr>
+              </thead>
+              <tbody>
+                {journalLoading && adjustments.length === 0 && !journalError ? (
+                  <tr><td colSpan="6" className="admin-stock-empty-row">Chargement des ajustements...</td></tr>
+                ) : adjustments.length === 0 && !journalError ? (
+                  <tr><td colSpan="6" className="admin-stock-empty-row">àun ajustement enregistré.</td></tr>
+                ) : (
+                  adjustments.map((adjustment) => (
+                    <tr key={adjustment.id}>
+                      <td>{formatDate(adjustment.created_at, true)}</td>
+                      <td>
+                        <strong>{adjustment.product?.name || adjustment.product_name || '—'}</strong>
+                        <small>{adjustment.product?.reference || adjustment.product_reference || ''}</small>
+                      </td>
+                      <td>
+                        <span>{adjustment.warehouse?.name || adjustment.warehouse_name || '—'}</span>
+                        <small>{adjustment.location?.name || adjustment.location_name || '—'}</small>
+                      </td>
+                      <td>
+                        <span className={`admin-stock-movement-tag ${adjustment.direction === 'out' ? 'out' : 'in'}`}>
+                          {adjustment.direction === 'out' ? '-' : '+'}{formatNumber(adjustment.quantity ?? adjustment.delta ?? 0)}
+                        </span>
+                      </td>
+                      <td>{adjustment.reason || '—'}</td>
+                      <td>{adjustment.user?.name || adjustment.user_name || '—'}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          )}
+        </div>
+
+        <div className="admin-stock-panel-footer">
+          {journalTab === 'movements' && <Pagination pagination={movementsPagination} loading={movementsLoading} onChange={(page) => { setMovementsLoading(true); setMovementPage(page); }} />}
+          {journalTab === 'receptions' && <Pagination pagination={receptionsPagination} loading={journalLoading} onChange={(page) => { setJournalLoading(true); setReceptionPage(page); }} />}
+          {journalTab === 'adjustments' && <Pagination pagination={adjustmentsPagination} loading={journalLoading} onChange={(page) => { setJournalLoading(true); setAdjustmentPage(page); }} />}
+        </div>
+      </section>
+
+      <section className="admin-stock-panel admin-stock-locations-panel" aria-labelledby="stock-locations-title">
+        <header className="admin-stock-panel-header">
+          <div className="admin-stock-panel-title-wrap">
+            <span className="admin-stock-panel-icon"><MapPin size={16} /></span>
+            <div>
+              <h2 id="stock-locations-title">Emplacements &amp; Casiers – Entrepôts</h2>
+              <p>Localisation rapide pour la préparation de commandes.</p>
+            </div>
+          </div>
+          <button type="button" className="admin-stock-icon-btn" onClick={() => openLocationModal()} aria-label="Ajouter un casier" title="Ajouter un casier">
+            <Plus size={16} />
+          </button>
+        </header>
+
+        <div className="admin-stock-depot-tabs" role="group" aria-label="Filtrer les emplacements par dépôt">
+          <button type="button" className={locationWarehouseFilter === '' ? 'active' : ''} onClick={() => setLocationWarehouseFilter('')}>
+            Tous ({locationProducts.length})
+          </button>
+          {warehouses.map((warehouse) => {
+            const depotLabel = warehouse.code === 'CAS' ? 'Casa' : warehouse.code === 'MEK' ? 'Meknès' : warehouse.name
+
+            return (
+              <button type="button" key={warehouse.id} className={String(locationWarehouseFilter) === String(warehouse.id) ? 'active' : ''} onClick={() => setLocationWarehouseFilter(warehouse.id)}>
+                {depotLabel} ({warehouseProductCount(warehouse.id)})
+              </button>
+            )
+          })}
+        </div>
+
+        <div className="admin-stock-table-scroll">
+          <table className="admin-stock-table">
             <thead>
               <tr>
-                <th>Produit</th>
-                <th>Marque</th>
-                <th>Emplacement</th>
-                <th>Dépôt</th>
-                <th>Quantité</th>
-                <th>Actions</th>
+                <th>Pièce &amp; Marque</th>
+                <th>Emplacement &amp; Dépôt</th>
+                <th>Stock</th>
+                <th>Action</th>
               </tr>
             </thead>
             <tbody>
-              {productsLoading && products.length === 0 && !productsError ? (
-                <tr><td colSpan="6" className="admin-stock-empty-row">Chargement des stocks...</td></tr>
-              ) : products.length === 0 && !productsError ? (
+              {visibleLocationProducts.length === 0 ? (
                 <tr>
-                  <td colSpan="6" className="admin-stock-empty-row">
-                    {productFilters.search || productFilters.brand || productFilters.warehouse_id || productFilters.status
-                      ? 'Aucun produit ne correspond aux filtres.'
-                      : 'Aucun solde de stock enregistré.'}
-                  </td>
+                  <td className="admin-stock-empty-row" colSpan={4}>Aucun produit en stock pour ce dépôt.</td>
                 </tr>
               ) : (
-                products.map((row) => {
-                  const product = normalizeProductRow(row)
+                visibleLocationProducts.map((row) => {
+                  const warehouse = row.warehouse
+                  const location = row.location
+                  const depotLabel = warehouse?.code === 'CAS' ? 'Casa' : warehouse?.code === 'MEK' ? 'Meknès' : warehouse?.name
 
                   return (
-                    <tr key={product.id ?? `${product.productId}-${product.warehouseId}`}>
+                    <tr key={row.id ?? `${row.product?.id}-${warehouse?.id}`}>
                       <td>
-                        <strong>{product.name}</strong>
-                        <small>{product.reference}</small>
-                        {product.pump !== null && product.pump !== undefined && (
-                          <em className="admin-stock-pump">PUMP {formatMoney(product.pump)}</em>
-                        )}
-                      </td>
-                      <td>{product.brand === '—' ? 'Non renseigné' : product.brand}</td>
-                      <td>{product.locationName === '—' ? 'Non renseigné' : product.locationName}</td>
-                      <td>{product.warehouseName === '—' ? 'Non renseigné' : product.warehouseName}</td>
-                      <td>
-                        <div className="admin-stock-quantity-cell">
-                          <strong>{formatNumber(product.quantity)}</strong>
-                          {product.unvaluedQuantity > 0 && (
-                            <small>
-                              {formatNumber(product.unvaluedQuantity)} non valorisée(s)
-                            </small>
-                          )}
-                          <span className={`admin-stock-status ${product.status}`}>
-                            {STATUS_LABELS[product.status] || product.status}
-                          </span>
-                        </div>
+                        <strong>{row.product?.name || '—'}</strong>
+                        <small>{[row.product?.brand, row.product?.reference].filter(Boolean).join(' · ') || '—'}</small>
                       </td>
                       <td>
-                        <div className="admin-stock-row-actions">
-                          <button
-                            type="button"
-                            className="primary-action"
-                            onClick={() => openAdjustmentModal(product)}
-                          >
-                            <ClipboardCheck size={13} /> Ajuster
-                          </button>
-                          <button
-                            type="button"
-                            className="icon-action"
-                            aria-label={`Créer un mouvement pour ${product.name}`}
-                            onClick={() => {
-                              openMovementModal()
-                              setForm((current) => ({
-                                ...current,
-                                product_id: product.productId,
-                                to_warehouse_id: product.warehouseId || current.to_warehouse_id,
-                                from_warehouse_id: product.warehouseId || current.from_warehouse_id,
-                                to_location_id: product.locationId || '',
-                                from_location_id: product.locationId || '',
-                              }))
-                            }}
-                          >
-                            <ArrowLeftRight size={13} />
-                          </button>
-                        </div>
+                        <span>{[row.product?.brand, location?.code || location?.name || 'Emplacement non assigné', depotLabel].filter(Boolean).join(' · ')}</span>
+                        <small>{warehouse?.name || 'Dépôt non renseigné'}{location?.name ? ` - ${location.name}` : ''}</small>
+                      </td>
+                      <td>
+                        <strong>{formatNumber(row.quantity ?? 0)} pcs</strong>
+                      </td>
+                      <td>
+                        <button
+                          type="button"
+                          className="admin-stock-action-btn"
+                          onClick={() => openLocationAdjustmentModal(row)}
+                        >
+                          Ajuster
+                        </button>
                       </td>
                     </tr>
                   )
@@ -1941,842 +2019,43 @@ function AdminStock() {
           </table>
         </div>
 
-        <Pagination
-          pagination={productsPagination}
-          loading={productsLoading}
-          onChange={(page) => {
-            setProductsLoading(true)
-            setProductPage(page)
+        {visibleLocations.length > 0 && (
+          <div className="admin-stock-locations-list">
+            {visibleLocations.map((location) => (
+              <article key={location.id} className="admin-stock-location-card">
+                <div className="admin-stock-location-main">
+                  <strong>{location.name || location.code || 'Casier'}</strong>
+                  <span>{location.warehouse?.name || warehouses.find((warehouse) => warehouse.id === location.warehouse_id)?.name || 'Dépôt'}{location.description ? ` • ${location.description}` : ''}</span>
+                </div>
+                <div className="admin-stock-location-meta">
+                  <span className={`admin-stock-status ${location.is_active === false ? 'inactive' : 'active'}`}>{location.is_active === false ? 'Inactif' : 'Actif'}</span>
+                  <small>{location.code || '—'}</small>
+                </div>
+                <div className="admin-stock-location-actions">
+                  <button type="button" aria-label={`Modifier ${location.name || location.code || 'le casier'}`} onClick={() => openLocationModal(location)}><Pencil size={13} /></button>
+                  <button type="button" className="danger" aria-label={`Supprimer ${location.name || location.code || 'le casier'}`} onClick={() => openDeleteModal('location', location)}><Trash2 size={13} /></button>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+
+        <button type="button" className="admin-stock-manage-link" onClick={() => openWarehouseModal()}>
+          Gérer les zones de stockage
+        </button>
+      </section>
+
+      {modalType === 'location-adjustment' && modal?.target && (
+        <LocationStockAdjustmentModal
+          key={modal.target.balanceId ?? `${modal.target.productId}-${modal.target.warehouseId}-${modal.target.locationId ?? 'none'}`}
+          target={modal.target}
+          onClose={closeModal}
+          onSuccess={(message) => {
+            notify('success', message)
+            closeModal()
+            refreshAll()
           }}
         />
-      </section>
-
-      <section className="admin-stock-section admin-stock-panel admin-stock-journal-section" aria-labelledby="stock-journal-title">
-        <header className="admin-stock-panel-header">
-          <div>
-            <span className="admin-stock-section-index">02 / Traçabilité</span>
-            <h2 id="stock-journal-title">Journal des Mouvements</h2>
-            <p>Historique serveur des mouvements, réceptions et ajustements.</p>
-          </div>
-          <div className="admin-stock-section-actions">
-            <button type="button" onClick={openReceptionModal}>
-              <Truck size={14} /> Réception fournisseur
-            </button>
-            <button type="button" onClick={openMovementModal}>
-              <ArrowLeftRight size={14} /> Nouveau mouvement
-            </button>
-            <button type="button" onClick={openReport} disabled={reportLoading}>
-              <FileText size={14} />
-              {reportLoading ? 'Génération...' : 'Rapport PDF'}
-            </button>
-          </div>
-        </header>
-
-        <div className="admin-stock-tabs admin-stock-journal-tabs">
-          <button
-            type="button"
-            className={journalTab === 'movements' ? 'active' : ''}
-            onClick={() => {
-              if (journalTab !== 'movements') setJournalLoading(true)
-              setJournalTab('movements')
-            }}
-          >
-            Mouvements
-          </button>
-          <button
-            type="button"
-            className={journalTab === 'receptions' ? 'active' : ''}
-            onClick={() => {
-              if (journalTab !== 'receptions') setJournalLoading(true)
-              setJournalTab('receptions')
-            }}
-          >
-            Réceptions
-          </button>
-          <button
-            type="button"
-            className={journalTab === 'adjustments' ? 'active' : ''}
-            onClick={() => {
-              if (journalTab !== 'adjustments') setJournalLoading(true)
-              setJournalTab('adjustments')
-            }}
-          >
-            Ajustements
-          </button>
-        </div>
-
-        {journalError && (
-          <div className="admin-stock-banner inline" role="alert">
-            <AlertTriangle size={15} /> {journalError}
-          </div>
-        )}
-
-        {journalTab === 'movements' && (
-          <>
-            <div className="admin-stock-filters">
-              <label className="admin-stock-search">
-                <Search size={15} />
-                <input
-                  value={movementFilters.search}
-                  onChange={(event) => changeMovementFilter('search', event.target.value)}
-                  placeholder="Produit, référence ou document..."
-                />
-              </label>
-              <select
-                value={movementFilters.movement_type}
-                onChange={(event) => changeMovementFilter('movement_type', event.target.value)}
-                aria-label="Filtrer par type de mouvement"
-              >
-                {MOVEMENT_TYPE_OPTIONS.map((option) => (
-                  <option key={option.value} value={option.value}>{option.label}</option>
-                ))}
-              </select>
-              <select
-                value={movementFilters.warehouse_id}
-                onChange={(event) => changeMovementFilter('warehouse_id', event.target.value)}
-                aria-label="Filtrer les mouvements par entrepôt"
-              >
-                <option value="">Tous les entrepôts</option>
-                {warehouses.map((warehouse) => (
-                  <option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>
-                ))}
-              </select>
-              <select
-                value={movementFilters.product_id}
-                onChange={(event) => changeMovementFilter('product_id', event.target.value)}
-                aria-label="Filtrer par produit"
-              >
-                <option value="">Tous les produits</option>
-                {productSelectOptions.map((product) => (
-                  <option key={product.productId} value={product.productId}>
-                    {product.name}
-                  </option>
-                ))}
-              </select>
-              <input
-                type="date"
-                value={movementFilters.date_from}
-                onChange={(event) => changeMovementFilter('date_from', event.target.value)}
-                aria-label="Date de début"
-              />
-              <input
-                type="date"
-                value={movementFilters.date_to}
-                onChange={(event) => changeMovementFilter('date_to', event.target.value)}
-                aria-label="Date de fin"
-              />
-              {Object.values(movementFilters).some(Boolean) && (
-                <button
-                  type="button"
-                  className="admin-stock-reset"
-                  onClick={() => {
-                    setMovementsLoading(true)
-                    setMovementPage(1)
-                    setMovementFilters({
-                      search: '',
-                      movement_type: '',
-                      warehouse_id: '',
-                      product_id: '',
-                      date_from: '',
-                      date_to: '',
-                    })
-                  }}
-                >
-                  <X size={13} /> Réinitialiser
-                </button>
-              )}
-            </div>
-
-            <div className="admin-stock-table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Date</th>
-                    <th>Type</th>
-                    <th>Produit</th>
-                    <th>Trajet</th>
-                    <th>Qté</th>
-                    <th>Avant / Après</th>
-                    <th>Document</th>
-                    <th>Utilisateur</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {movementsLoading && movements.length === 0 && !movementsError ? (
-                    <tr><td colSpan="8" className="admin-stock-empty-row">Chargement des mouvements...</td></tr>
-                  ) : movements.length === 0 && !movementsError ? (
-                    <tr><td colSpan="8" className="admin-stock-empty-row">Aucun mouvement enregistré.</td></tr>
-                  ) : (
-                    movements.map((movement) => (
-                      <tr key={movement.id}>
-                        <td>{formatDate(movement.occurredAt, true)}</td>
-                        <td>
-                          <span className={`admin-stock-movement-tag ${movement.tone}`}>
-                            {MOVEMENT_LABELS[movement.movementType] || movement.movementType}
-                          </span>
-                        </td>
-                        <td>
-                          <strong>{movement.productName}</strong>
-                          <small>{movement.productReference}</small>
-                        </td>
-                        <td>
-                          <span>{movement.source} → {movement.destination}</span>
-                          <small>
-                            {movement.fromLocationName !== '—' ? movement.fromLocationName : '—'}
-                            {movement.toLocationName !== '—' ? ` → ${movement.toLocationName}` : ''}
-                          </small>
-                        </td>
-                        <td><strong>{formatNumber(movement.quantity)}</strong></td>
-                        <td>
-                          {movement.quantityBefore === null && movement.quantityAfter === null
-                            ? '—'
-                            : `${movement.quantityBefore === null ? '—' : formatNumber(movement.quantityBefore)} / ${movement.quantityAfter === null ? '—' : formatNumber(movement.quantityAfter)}`}
-                        </td>
-                        <td>{movement.documentNumber}</td>
-                        <td>{movement.userName}</td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-
-            <Pagination
-              pagination={movementsPagination}
-              loading={movementsLoading}
-              onChange={(page) => {
-                setMovementsLoading(true)
-                setMovementPage(page)
-              }}
-            />
-          </>
-        )}
-
-        {journalTab === 'receptions' && (
-          <>
-            <div className="admin-stock-table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Référence</th>
-                    <th>Fournisseur</th>
-                    <th>Entrepôt</th>
-                    <th>Réception</th>
-                    <th>Lignes</th>
-                    <th>Coût total</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {journalLoading && receptions.length === 0 && !journalError ? (
-                    <tr><td colSpan="6" className="admin-stock-empty-row">Chargement des réceptions...</td></tr>
-                  ) : receptions.length === 0 && !journalError ? (
-                    <tr><td colSpan="6" className="admin-stock-empty-row">Aucune réception enregistrée.</td></tr>
-                  ) : (
-                    receptions.map((reception) => (
-                      <tr key={reception.id}>
-                        <td>
-                          <strong>{reception.reference_number || reception.document_number || `REC-${reception.id}`}</strong>
-                          {(reception.supplier_invoice_number || reception.document_number) && (
-                            <small>BL {reception.supplier_invoice_number || reception.document_number}</small>
-                          )}
-                        </td>
-                        <td>{reception.supplier?.name || reception.supplier_name || '—'}</td>
-                        <td>{reception.warehouse?.name || reception.warehouse_name || '—'}</td>
-                        <td>{formatDate(reception.received_at, true)}</td>
-                        <td>{formatNumber(reception.items?.length ?? reception.items_count ?? 0)}</td>
-                        <td>{reception.total_cost === null || reception.total_cost === undefined ? '—' : formatMoney(reception.total_cost)}</td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-
-            <Pagination
-              pagination={receptionsPagination}
-              loading={journalLoading}
-              onChange={(page) => {
-                setJournalLoading(true)
-                setReceptionPage(page)
-              }}
-            />
-          </>
-        )}
-
-        {journalTab === 'adjustments' && (
-          <>
-            <div className="admin-stock-table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Date</th>
-                    <th>Produit</th>
-                    <th>Entrepôt / casier</th>
-                    <th>Écart</th>
-                    <th>Motif</th>
-                    <th>Utilisateur</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {journalLoading && adjustments.length === 0 && !journalError ? (
-                    <tr><td colSpan="6" className="admin-stock-empty-row">Chargement des ajustements...</td></tr>
-                  ) : adjustments.length === 0 && !journalError ? (
-                    <tr><td colSpan="6" className="admin-stock-empty-row">Aucun ajustement enregistré.</td></tr>
-                  ) : (
-                    adjustments.map((adjustment) => (
-                      <tr key={adjustment.id}>
-                        <td>{formatDate(adjustment.created_at, true)}</td>
-                        <td>
-                          <strong>{adjustment.product?.name || adjustment.product_name || '—'}</strong>
-                          <small>{adjustment.product?.reference || adjustment.product_reference || ''}</small>
-                        </td>
-                        <td>
-                          <span>{adjustment.warehouse?.name || adjustment.warehouse_name || '—'}</span>
-                          <small>{adjustment.location?.name || adjustment.location_name || '—'}</small>
-                        </td>
-                        <td>
-                          <span className={`admin-stock-movement-tag ${adjustment.direction === 'out' ? 'out' : 'in'}`}>
-                            {adjustment.direction === 'out' ? '-' : '+'}
-                            {formatNumber(adjustment.quantity ?? adjustment.delta ?? 0)}
-                          </span>
-                        </td>
-                        <td>{adjustment.reason || '—'}</td>
-                        <td>{adjustment.user?.name || adjustment.user_name || '—'}</td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-
-            <Pagination
-              pagination={adjustmentsPagination}
-              loading={journalLoading}
-              onChange={(page) => {
-                setJournalLoading(true)
-                setAdjustmentPage(page)
-              }}
-            />
-          </>
-        )}
-      </section>
-
-      {modalType === 'product' && (
-        <Modal
-          title="Nouveau produit"
-          subtitle="Créez une référence et saisissez son stock initial réel."
-          onClose={closeModal}
-          busy={modalBusy}
-        >
-          <div className="admin-stock-form-grid">
-            <label>
-              Nom *
-              <input value={form.name || ''} onChange={(event) => updateForm('name', event.target.value)} placeholder="Ex. : Pneu agricole 420/85R28" />
-            </label>
-            <label>
-              Référence
-              <input value={form.reference || ''} onChange={(event) => updateForm('reference', event.target.value)} placeholder="Ex. : PNEU-001" />
-            </label>
-            <label>
-              Marque
-              <input value={form.brand || ''} onChange={(event) => updateForm('brand', event.target.value)} placeholder="Ex. : Michelin" />
-            </label>
-            <label>
-              Prix de vente (DH) *
-              <input type="number" min="0" step="0.01" value={form.price} onChange={(event) => updateForm('price', event.target.value)} />
-            </label>
-            <label>
-              Stock initial (unités)
-              <input type="number" min="0" step="1" value={form.stock} onChange={(event) => updateForm('stock', event.target.value)} />
-            </label>
-            <label className="admin-stock-field-check">
-              <input
-                type="checkbox"
-                checked={Boolean(form.is_active)}
-                onChange={(event) => updateForm('is_active', event.target.checked)}
-              />
-              Produit actif
-            </label>
-          </div>
-
-          {modalError && <div className="admin-stock-form-error" role="alert">{modalError}</div>}
-
-          <div className="admin-stock-modal-actions">
-            <button type="button" className="secondary" onClick={closeModal} disabled={modalBusy}>Annuler</button>
-            <button type="button" onClick={submitProduct} disabled={modalBusy}>
-              <Package size={15} />
-              {modalBusy ? 'Création...' : 'Créer le produit'}
-            </button>
-          </div>
-        </Modal>
-      )}
-
-      {modalType === 'warehouse' && (
-        <Modal
-          title={form.id ? 'Modifier l’entrepôt' : 'Nouvel entrepôt'}
-          subtitle="Les dépôts servent de référence aux réceptions, transferts et soldes."
-          onClose={closeModal}
-          busy={modalBusy}
-        >
-          <div className="admin-stock-form-grid">
-            <label>
-              Nom *
-              <input value={form.name || ''} onChange={(event) => updateForm('name', event.target.value)} placeholder="Ex. : Casablanca" />
-            </label>
-            <label>
-              Code *
-              <input value={form.code || ''} onChange={(event) => updateForm('code', event.target.value)} placeholder="Ex. : CAS" />
-            </label>
-            <label>
-              Ville
-              <input value={form.city || ''} onChange={(event) => updateForm('city', event.target.value)} placeholder="Ex. : Casablanca" />
-            </label>
-            <label>
-              Adresse
-              <input value={form.address || ''} onChange={(event) => updateForm('address', event.target.value)} placeholder="Adresse du dépôt" />
-            </label>
-            <label className="admin-stock-field-check">
-              <input
-                type="checkbox"
-                checked={Boolean(form.is_active)}
-                onChange={(event) => updateForm('is_active', event.target.checked)}
-              />
-              Entrepôt actif
-            </label>
-          </div>
-
-          {modalError && <div className="admin-stock-form-error" role="alert">{modalError}</div>}
-
-          <div className="admin-stock-modal-actions">
-            <button type="button" className="secondary" onClick={closeModal} disabled={modalBusy}>Annuler</button>
-            <button type="button" onClick={submitWarehouse} disabled={modalBusy}>
-              {modalBusy ? 'Enregistrement...' : form.id ? 'Enregistrer' : 'Créer l’entrepôt'}
-            </button>
-          </div>
-        </Modal>
-      )}
-
-      {modalType === 'location' && (
-        <Modal
-          title={form.id ? 'Modifier le casier' : 'Nouveau casier'}
-          subtitle="Rattachez un emplacement précis à un entrepôt pour tracer chaque solde."
-          onClose={closeModal}
-          busy={modalBusy}
-        >
-          <div className="admin-stock-form-grid">
-            <label>
-              Entrepôt *
-              <select value={form.warehouse_id || ''} onChange={(event) => updateForm('warehouse_id', event.target.value)}>
-                <option value="">— Choisir un entrepôt —</option>
-                {warehouses.map((warehouse) => (
-                  <option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Nom du casier *
-              <input value={form.name || ''} onChange={(event) => updateForm('name', event.target.value)} placeholder="Ex. : Rayon A" />
-            </label>
-            <label>
-              Code
-              <input value={form.code || ''} onChange={(event) => updateForm('code', event.target.value)} placeholder="Ex. : CAS-A" />
-            </label>
-            <label>
-              Description
-              <input value={form.description || ''} onChange={(event) => updateForm('description', event.target.value)} placeholder="Précision facultative" />
-            </label>
-            <label className="admin-stock-field-check">
-              <input
-                type="checkbox"
-                checked={Boolean(form.is_active)}
-                onChange={(event) => updateForm('is_active', event.target.checked)}
-              />
-              Casier actif
-            </label>
-          </div>
-
-          {modalError && <div className="admin-stock-form-error" role="alert">{modalError}</div>}
-
-          <div className="admin-stock-modal-actions">
-            <button type="button" className="secondary" onClick={closeModal} disabled={modalBusy}>Annuler</button>
-            <button type="button" onClick={submitLocation} disabled={modalBusy}>
-              {modalBusy ? 'Enregistrement...' : form.id ? 'Enregistrer' : 'Créer le casier'}
-            </button>
-          </div>
-        </Modal>
-      )}
-
-      {modalType === 'delete' && (
-        <Modal
-          title={modal.resource === 'warehouse' ? 'Supprimer l’entrepôt' : 'Supprimer le casier'}
-          subtitle="Cette action est irréversible et refusée par l’API si des stocks ou mouvements sont rattachés."
-          onClose={closeModal}
-          busy={modalBusy}
-        >
-          <div className="admin-stock-delete-target">
-            <AlertTriangle size={20} />
-            <div>
-              <strong>{modal.item?.name}</strong>
-              <span>L’API vérifiera les dépendances avant suppression.</span>
-            </div>
-          </div>
-
-          {modalError && <div className="admin-stock-form-error" role="alert">{modalError}</div>}
-
-          <div className="admin-stock-modal-actions">
-            <button type="button" className="secondary" onClick={closeModal} disabled={modalBusy}>Annuler</button>
-            <button type="button" className="danger-button" onClick={submitDelete} disabled={modalBusy}>
-              {modalBusy ? 'Suppression...' : 'Confirmer la suppression'}
-            </button>
-          </div>
-        </Modal>
-      )}
-
-      {modalType === 'reception' && (
-        <Modal
-          title="Réception fournisseur"
-          subtitle="Enregistrez un bon de livraison et ses lignes de produits au coût d’achat réel."
-          onClose={closeModal}
-          busy={modalBusy}
-          wide
-        >
-          <div className="admin-stock-form-grid">
-            <label>
-              Fournisseur *
-              <select value={form.supplier_id || ''} onChange={(event) => updateForm('supplier_id', event.target.value)}>
-                <option value="">— Choisir un fournisseur —</option>
-                {suppliers.map((supplier) => (
-                  <option key={supplier.id} value={supplier.id}>{supplier.name}</option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Entrepôt *
-              <select value={form.warehouse_id || ''} onChange={(event) => {
-                updateForm('warehouse_id', event.target.value)
-                updateForm('location_id', '')
-              }}>
-                <option value="">— Choisir un entrepôt —</option>
-                {warehouses.map((warehouse) => (
-                  <option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Casier (facultatif)
-              <select value={form.location_id || ''} onChange={(event) => updateForm('location_id', event.target.value)}>
-                <option value="">— Sans emplacement précis —</option>
-                {locations
-                  .filter((location) => !form.warehouse_id || String(location.warehouse_id) === String(form.warehouse_id))
-                  .map((location) => (
-                    <option key={location.id} value={location.id}>{location.name}</option>
-                  ))}
-              </select>
-            </label>
-            <label>
-              N° de bon de livraison
-              <input value={form.document_number || ''} onChange={(event) => updateForm('document_number', event.target.value)} placeholder="Ex. : BL-2026-014" />
-            </label>
-            <label>
-              Date de réception
-              <input type="date" value={form.received_at || ''} onChange={(event) => updateForm('received_at', event.target.value)} />
-            </label>
-            <label>
-              Notes
-              <input value={form.notes || ''} onChange={(event) => updateForm('notes', event.target.value)} placeholder="Observation facultative" />
-            </label>
-          </div>
-
-          <div className="admin-stock-items-head">
-            <h3>Lignes de réception</h3>
-            <button type="button" onClick={() => setForm((current) => ({
-              ...current,
-              items: [...(current.items || []), { product_id: '', quantity: 1, unit_cost: '' }],
-            }))}>
-              <Plus size={14} /> Ajouter une ligne
-            </button>
-          </div>
-
-          <div className="admin-stock-items">
-            {(form.items || []).map((line, index) => (
-              <div className="admin-stock-item-row" key={index}>
-                <select
-                  value={line.product_id}
-                  onChange={(event) => updateReceptionItem(index, 'product_id', event.target.value)}
-                  aria-label={`Produit ligne ${index + 1}`}
-                >
-                  <option value="">— Choisir un produit —</option>
-                  {productSelectOptions.map((product) => (
-                    <option key={product.productId} value={product.productId}>
-                      {product.name} · {product.reference}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  type="number"
-                  min="1"
-                  step="1"
-                  value={line.quantity}
-                  onChange={(event) => updateReceptionItem(index, 'quantity', event.target.value)}
-                  aria-label={`Quantité ligne ${index + 1}`}
-                  placeholder="Qté"
-                />
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={line.unit_cost}
-                  onChange={(event) => updateReceptionItem(index, 'unit_cost', event.target.value)}
-                  aria-label={`Coût unitaire ligne ${index + 1}`}
-                  placeholder="Coût unitaire"
-                />
-                <button
-                  type="button"
-                  className="danger"
-                  onClick={() => setForm((current) => ({
-                    ...current,
-                    items: current.items.filter((_, itemIndex) => itemIndex !== index),
-                  }))}
-                  disabled={(form.items || []).length === 1}
-                  aria-label={`Supprimer la ligne ${index + 1}`}
-                >
-                  <Trash2 size={14} />
-                </button>
-              </div>
-            ))}
-          </div>
-
-          {modalError && <div className="admin-stock-form-error" role="alert">{modalError}</div>}
-
-          <div className="admin-stock-modal-actions">
-            <button type="button" className="secondary" onClick={closeModal} disabled={modalBusy}>Annuler</button>
-            <button type="button" onClick={submitReception} disabled={modalBusy}>
-              <Truck size={15} />
-              {modalBusy ? 'Enregistrement...' : 'Valider la réception'}
-            </button>
-          </div>
-        </Modal>
-      )}
-
-      {modalType === 'adjustment' && (
-        <Modal
-          title="Ajustement d’inventaire"
-          subtitle="Comparez le comptage physique au solde enregistré avant application."
-          onClose={closeModal}
-          busy={modalBusy}
-        >
-          <div className="admin-stock-form-grid">
-            <label>
-              Produit *
-              <select value={form.product_id || ''} onChange={(event) => updateForm('product_id', event.target.value)}>
-                <option value="">— Choisir un produit —</option>
-                {productSelectOptions.map((product) => (
-                  <option key={product.productId} value={product.productId}>
-                    {product.name} · {product.reference}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Entrepôt *
-              <select value={form.warehouse_id || ''} onChange={(event) => updateForm('warehouse_id', event.target.value)}>
-                <option value="">— Choisir un entrepôt —</option>
-                {warehouses.map((warehouse) => (
-                  <option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Casier
-              <select value={form.location_id || ''} onChange={(event) => updateForm('location_id', event.target.value)}>
-                <option value="">— Solde sans emplacement —</option>
-                {locations
-                  .filter((location) => !form.warehouse_id || String(location.warehouse_id) === String(form.warehouse_id))
-                  .map((location) => (
-                    <option key={location.id} value={location.id}>{location.name}</option>
-                  ))}
-              </select>
-            </label>
-            <label>
-              Quantité comptée *
-              <input
-                type="number"
-                min="0"
-                step="1"
-                value={form.counted_quantity}
-                onChange={(event) => updateForm('counted_quantity', event.target.value)}
-              />
-            </label>
-            <label>
-              Motif *
-              <input value={form.reason || ''} onChange={(event) => updateForm('reason', event.target.value)} placeholder="Ex. : Inventaire physique" />
-            </label>
-            <label>
-              Notes
-              <input value={form.notes || ''} onChange={(event) => updateForm('notes', event.target.value)} placeholder="Observation facultative" />
-            </label>
-          </div>
-
-          <div className="admin-stock-adjustment-summary">
-            <div>
-              <span>Quantité enregistrée</span>
-              <strong>{recordedQuantity === null ? '—' : formatNumber(recordedQuantity)}</strong>
-            </div>
-            <div>
-              <span>Quantité comptée</span>
-              <strong>{form.counted_quantity === '' ? '—' : formatNumber(form.counted_quantity)}</strong>
-            </div>
-            <div>
-              <span>Écart calculé</span>
-              <strong className={
-                recordedQuantity === null || form.counted_quantity === ''
-                  ? ''
-                  : Number(form.counted_quantity) - Number(recordedQuantity) >= 0
-                    ? 'positive'
-                    : 'negative'
-              }>
-                {recordedQuantity === null || form.counted_quantity === ''
-                  ? '—'
-                  : `${Number(form.counted_quantity) - Number(recordedQuantity) >= 0 ? '+' : '-'}${formatNumber(Math.abs(Number(form.counted_quantity) - Number(recordedQuantity)))}`}
-              </strong>
-            </div>
-          </div>
-
-          {modalError && <div className="admin-stock-form-error" role="alert">{modalError}</div>}
-
-          <div className="admin-stock-modal-actions">
-            <button type="button" className="secondary" onClick={closeModal} disabled={modalBusy}>Annuler</button>
-            <button type="button" onClick={submitAdjustment} disabled={modalBusy}>
-              <ClipboardCheck size={15} />
-              {modalBusy ? 'Application...' : 'Appliquer l’ajustement'}
-            </button>
-          </div>
-        </Modal>
-      )}
-
-      {modalType === 'movement' && (
-        <Modal
-          title="Nouveau mouvement de stock"
-          subtitle="Entrée, sortie atelier ou transfert entre dépôts avec document justificatif."
-          onClose={closeModal}
-          busy={modalBusy}
-        >
-          <div className="admin-stock-movement-types">
-            {[
-              { value: 'entry', label: 'Entrée' },
-              { value: 'exit', label: 'Sortie atelier' },
-              { value: 'transfer', label: 'Transfert' },
-            ].map((option) => (
-              <button
-                type="button"
-                key={option.value}
-                className={form.movement_type === option.value ? 'active' : ''}
-                onClick={() => updateForm('movement_type', option.value)}
-              >
-                {option.label}
-              </button>
-            ))}
-          </div>
-
-          <div className="admin-stock-form-grid">
-            <label>
-              Produit *
-              <select value={form.product_id || ''} onChange={(event) => updateForm('product_id', event.target.value)}>
-                <option value="">— Choisir un produit —</option>
-                {productSelectOptions.map((product) => (
-                  <option key={product.productId} value={product.productId}>
-                    {product.name} · {product.reference}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            {(form.movement_type === 'exit' || form.movement_type === 'transfer') && (
-              <label>
-                Entrepôt source *
-                <select value={form.from_warehouse_id || ''} onChange={(event) => {
-                  updateForm('from_warehouse_id', event.target.value)
-                  updateForm('from_location_id', '')
-                }}>
-                  <option value="">— Choisir un entrepôt —</option>
-                  {warehouses.map((warehouse) => (
-                    <option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>
-                  ))}
-                </select>
-              </label>
-            )}
-
-            {(form.movement_type === 'exit' || form.movement_type === 'transfer') && (
-              <label>
-                Casier source
-                <select value={form.from_location_id || ''} onChange={(event) => updateForm('from_location_id', event.target.value)}>
-                  <option value="">— Sans emplacement précis —</option>
-                  {locations
-                    .filter((location) => !form.from_warehouse_id || String(location.warehouse_id) === String(form.from_warehouse_id))
-                    .map((location) => (
-                      <option key={location.id} value={location.id}>{location.name}</option>
-                    ))}
-                </select>
-              </label>
-            )}
-
-            {(form.movement_type === 'entry' || form.movement_type === 'transfer') && (
-              <label>
-                Entrepôt destination *
-                <select value={form.to_warehouse_id || ''} onChange={(event) => {
-                  updateForm('to_warehouse_id', event.target.value)
-                  updateForm('to_location_id', '')
-                }}>
-                  <option value="">— Choisir un entrepôt —</option>
-                  {warehouses.map((warehouse) => (
-                    <option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>
-                  ))}
-                </select>
-              </label>
-            )}
-
-            {(form.movement_type === 'entry' || form.movement_type === 'transfer') && (
-              <label>
-                Casier destination
-                <select value={form.to_location_id || ''} onChange={(event) => updateForm('to_location_id', event.target.value)}>
-                  <option value="">— Sans emplacement précis —</option>
-                  {locations
-                    .filter((location) => !form.to_warehouse_id || String(location.warehouse_id) === String(form.to_warehouse_id))
-                    .map((location) => (
-                      <option key={location.id} value={location.id}>{location.name}</option>
-                    ))}
-                </select>
-              </label>
-            )}
-
-            <label>
-              Quantité *
-              <input type="number" min="1" step="1" value={form.quantity} onChange={(event) => updateForm('quantity', event.target.value)} />
-            </label>
-            <label>
-              Coût unitaire (facultatif)
-              <input type="number" min="0" step="0.01" value={form.unit_cost} onChange={(event) => updateForm('unit_cost', event.target.value)} placeholder="0.00" />
-            </label>
-            <label>
-              N° de document
-              <input value={form.document_number || ''} onChange={(event) => updateForm('document_number', event.target.value)} placeholder="BL, bon de sortie, transfert..." />
-            </label>
-            <label>
-              Notes
-              <input value={form.notes || ''} onChange={(event) => updateForm('notes', event.target.value)} placeholder="Observation facultative" />
-            </label>
-          </div>
-
-          {modalError && <div className="admin-stock-form-error" role="alert">{modalError}</div>}
-
-          <div className="admin-stock-modal-actions">
-            <button type="button" className="secondary" onClick={closeModal} disabled={modalBusy}>Annuler</button>
-            <button type="button" onClick={submitMovement} disabled={modalBusy}>
-              <ArrowLeftRight size={15} />
-              {modalBusy ? 'Enregistrement...' : 'Enregistrer le mouvement'}
-            </button>
-          </div>
-        </Modal>
       )}
 
       {report && (
@@ -2874,3 +2153,5 @@ function AdminStock() {
 }
 
 export default AdminStock
+
+

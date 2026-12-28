@@ -18,9 +18,14 @@ use Laravel\Sanctum\HasApiTokens;
     'email',
     'password',
     'role',
+    'customer_type',
     'company_name',
     'tax_id',
     'city',
+    'region',
+    'address',
+    'credit_limit',
+    'commercial_responsible_id',
 ])]
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable
@@ -32,6 +37,7 @@ class User extends Authenticatable
         return [
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
+            'credit_limit' => 'decimal:2',
         ];
     }
 
@@ -53,7 +59,7 @@ class User extends Authenticatable
         return $this->hasMany(PriceRequest::class);
     }
 
-    // Les équipements agricoles du client
+    // Les Ã©quipements agricoles du client
     public function equipments(): HasMany
     {
         return $this->hasMany(Equipment::class);
@@ -88,5 +94,20 @@ class User extends Authenticatable
     public function supplierReceptions(): HasMany
     {
         return $this->hasMany(SupplierReception::class, 'received_by');
+    }
+
+    public function commercialResponsible()
+    {
+        return $this->belongsTo(User::class, 'commercial_responsible_id');
+    }
+
+    public function crmOpportunities(): HasMany
+    {
+        return $this->hasMany(CrmOpportunity::class, 'customer_id');
+    }
+
+    public function crmActivities(): HasMany
+    {
+        return $this->hasMany(CrmActivity::class, 'customer_id');
     }
 }

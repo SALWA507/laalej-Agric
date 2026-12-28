@@ -61,6 +61,16 @@ function ShopLayout() {
   const maxPrice = searchParams.get('max_price') ?? ''
   const inStockOnly = searchParams.get('in_stock') === '1'
 
+  const [priceInput, setPriceInput] = useState(maxPrice)
+  const priceTimerRef = useRef(null)
+
+  useEffect(
+    () => () => {
+      window.clearTimeout(priceTimerRef.current)
+    },
+    [],
+  )
+
   // Charger les catégories
   useEffect(() => {
     let active = true
@@ -379,27 +389,33 @@ function ShopLayout() {
 
                 <div className="sidebar-price-input-wrapper">
                   <input
+                    key={maxPrice}
                     type="number"
                     className="sidebar-price-input"
                     min="0"
                     max="20000"
                     step="100"
                     placeholder="Tous les prix"
-                    value={maxPrice}
+                    value={priceInput}
                     onChange={(event) => {
                       const value = event.target.value
+                      setPriceInput(value)
 
-                      if (value === '') {
-                        applyFilters({ max_price: '' })
-                        return
-                      }
+                      window.clearTimeout(priceTimerRef.current)
 
-                      const number = Math.min(
-                        20000,
-                        Math.max(0, Number(value))
-                      )
+                      priceTimerRef.current = window.setTimeout(() => {
+                        if (value === '') {
+                          applyFilters({ max_price: '' })
+                          return
+                        }
 
-                      applyFilters({ max_price: number })
+                        const number = Math.min(
+                          20000,
+                          Math.max(0, Number(value))
+                        )
+
+                        applyFilters({ max_price: number })
+                      }, 350)
                     }}
                   />
 

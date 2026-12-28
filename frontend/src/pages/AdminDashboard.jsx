@@ -13,7 +13,7 @@ import {
   X,
 } from 'lucide-react'
 
-import api from '../services/api'
+import { dedupedGet } from '../services/api'
 import './AdminDashboard.css'
 
 const STATUS_LABELS = {
@@ -304,7 +304,7 @@ function AdminDashboard() {
 
   const loadOverview = useCallback(async () => {
     try {
-      const response = await api.get('/admin/dashboard/overview')
+      const response = await dedupedGet('/admin/dashboard/overview')
       setOverview(response.data)
     } catch (err) {
       setError(
@@ -324,7 +324,7 @@ function AdminDashboard() {
 
       if (nextPeriod === 'year') params.year = nextYear
 
-      const response = await api.get('/admin/dashboard/chart', { params })
+      const response = await dedupedGet('/admin/dashboard/chart', { params })
 
       if (requestId === chartRequestRef.current) setChart(response.data)
     } catch (err) {
@@ -340,41 +340,12 @@ function AdminDashboard() {
   }, [])
 
   useEffect(() => {
-    api
-      .get('/admin/dashboard/overview')
-      .then((response) => setOverview(response.data))
-      .catch((err) =>
-        setError(
-          err.response?.data?.message ||
-            'Impossible de charger la vue d’ensemble.'
-        )
-      )
-      .finally(() => setLoading(false))
-  }, [])
+    queueMicrotask(() => loadOverview())
+  }, [loadOverview])
 
   useEffect(() => {
-    const requestId = ++chartRequestRef.current
-    const params = { period }
-
-    if (period === 'year') params.year = year
-
-    api
-      .get('/admin/dashboard/chart', { params })
-      .then((response) => {
-        if (requestId === chartRequestRef.current) setChart(response.data)
-      })
-      .catch((err) => {
-        if (requestId === chartRequestRef.current) {
-          setChartError(
-            err.response?.data?.message ||
-              'Impossible de charger le graphique.'
-          )
-        }
-      })
-      .finally(() => {
-        if (requestId === chartRequestRef.current) setChartLoading(false)
-      })
-  }, [period, year])
+    queueMicrotask(() => loadChart(period, year))
+  }, [period, year, loadChart])
 
   const handleRefresh = async () => {
     setLoading(true)

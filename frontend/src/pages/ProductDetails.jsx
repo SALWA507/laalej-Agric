@@ -29,7 +29,11 @@ import {
   Fuel,
 } from 'lucide-react'
 
-import api from '../services/api'
+import api, {
+  fetchFavorites,
+  fetchProduct,
+  fetchProducts,
+} from '../services/api'
 import './ProductDetails.css'
 
 const API_STORAGE_URL = 'http://127.0.0.1:8000/storage/'
@@ -165,8 +169,8 @@ function ProductDetails() {
         setRequestQuantity(1)
         setRequestMessage('')
 
-        const response = await api.get(`/products/${id}`)
-        const data = response.data?.data ?? response.data
+        const response = await fetchProduct(id)
+        const data = response?.data ?? response
 
         if (!data?.id) {
           throw new Error('Produit introuvable')
@@ -197,65 +201,71 @@ function ProductDetails() {
           [mainImage, ...extraImages].filter(Boolean)[0] || ''
         )
 
+        const secondaryRequests = []
+
         if (token) {
-          try {
-            const favoritesResponse = await api.get('/favorites')
+          secondaryRequests.push(
+            fetchFavorites()
+              .then((favoritesPayload) => {
+                const favoritesData =
+                  favoritesPayload?.data ?? favoritesPayload
 
-            const favoritesData =
-              favoritesResponse.data?.data ??
-              favoritesResponse.data
+                const favorites = getArray(
+                  favoritesData?.favorites ?? favoritesData
+                )
 
-            const favorites = getArray(
-              favoritesData?.favorites ?? favoritesData
-            )
+                if (!cancelled) {
+                  setIsFavorite(
+                    favorites.some((item) => {
+                      const favoriteProductId =
+                        item.product_id ??
+                        item.product?.id ??
+                        item.id
 
-            if (!cancelled) {
-              setIsFavorite(
-                favorites.some((item) => {
-                  const favoriteProductId =
-                    item.product_id ??
-                    item.product?.id ??
-                    item.id
+                      return (
+                        Number(favoriteProductId) === Number(data.id)
+                      )
+                    })
+                  )
+                }
+              })
+              .catch((err) => {
+                console.error('Erreur favoris :', err)
 
-                  return Number(favoriteProductId) === Number(data.id)
-                })
-              )
-            }
-          } catch (err) {
-            console.error('Erreur favoris :', err)
-
-            if (!cancelled) setIsFavorite(false)
-          }
+                if (!cancelled) setIsFavorite(false)
+              })
+          )
         }
 
         if (data.category_id) {
-          try {
-            const similarResponse = await api.get('/products', {
-              params: {
-                category_id: data.category_id,
-                per_page: 8,
-              },
+          secondaryRequests.push(
+            fetchProducts({
+              category_id: data.category_id,
+              per_page: 8,
             })
+              .then((similarPayload) => {
+                const similarData =
+                  similarPayload?.data ?? similarPayload
 
-            const similarData =
-              similarResponse.data?.data ??
-              similarResponse.data
+                const products = getArray(similarData)
 
-            const products = getArray(similarData)
-
-            if (!cancelled) {
-              setSimilarProducts(
-                products
-                  .filter(
-                    (item) => Number(item.id) !== Number(data.id)
+                if (!cancelled) {
+                  setSimilarProducts(
+                    products
+                      .filter(
+                        (item) => Number(item.id) !== Number(data.id)
+                      )
+                      .slice(0, 4)
                   )
-                  .slice(0, 4)
-              )
-            }
-          } catch (err) {
-            console.error('Erreur produits similaires :', err)
-          }
+                }
+              })
+              .catch((err) => {
+                console.error('Erreur produits similaires :', err)
+              })
+          )
         }
+
+        await Promise.all(secondaryRequests)
       } catch (err) {
         console.error('Erreur chargement produit :', err)
 

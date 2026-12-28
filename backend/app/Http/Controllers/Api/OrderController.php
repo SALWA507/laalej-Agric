@@ -4,9 +4,11 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\CartItem;
+use App\Models\Notification;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Product;
+use App\Models\Setting;
 use App\Models\StockMovement;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
@@ -48,9 +50,7 @@ class OrderController extends Controller
             $query->where('order_number', $orderNumber);
         }
 
-        $orders = $query->latest()->paginate($perPage);
-
-        return response()->json($orders);
+        return response()->json($query->latest()->paginate($perPage));
     }
 
     /**
@@ -64,9 +64,30 @@ class OrderController extends Controller
             ], 404);
         }
 
-        return response()->json(
-            $order->load('items.product')
-        );
+        return response()->json($order->load('items.product'));
+    }
+
+    /**
+     * Calculer les frais de livraison.
+     */
+    private function resolveShippingCost(float $subtotal): float
+    {
+        $settings = Setting::instance();
+
+        $threshold = $settings->free_shipping_threshold;
+
+        // Si le seuil n'est pas configuré, la livraison est gratuite.
+        if ($threshold === null || $threshold === '') {
+            return 0.0;
+        }
+
+        // Livraison gratuite lorsque le seuil est atteint.
+        if ($subtotal >= (float) $threshold) {
+            return 0.0;
+        }
+
+        // Aucun tarif fixe de livraison n'est défini dans les settings.
+        return 0.0;
     }
 
     /**
@@ -92,7 +113,6 @@ class OrderController extends Controller
         $user = $request->user();
 
         $order = DB::transaction(function () use ($user, $validated) {
-
             $cartItems = CartItem::with('product')
                 ->where('user_id', $user->id)
                 ->lockForUpdate()
@@ -109,13 +129,12 @@ class OrderController extends Controller
             $orderLines = [];
 
             foreach ($cartItems as $cartItem) {
-
                 $product = $cartItem->product;
 
                 if (! $product || ! $product->is_active) {
                     throw ValidationException::withMessages([
                         'cart' => [
-                            'Un produit de votre panier n’est plus disponible.',
+                            "Un produit de votre panier n'est plus disponible.",
                         ],
                     ]);
                 }
@@ -127,17 +146,21 @@ class OrderController extends Controller
                 if (! $lockedProduct || ! $lockedProduct->is_active) {
                     throw ValidationException::withMessages([
                         'cart' => [
-                            'Un produit de votre panier n’est plus disponible.',
+                            "Un produit de votre panier n'est plus disponible.",
                         ],
                     ]);
                 }
 
-                $availableStock = StockMovement::availableQuantity($lockedProduct, $defaultWarehouseId);
+                $availableStock = StockMovement::availableQuantity(
+                    $lockedProduct,
+                    $defaultWarehouseId
+                );
 
                 if ($cartItem->quantity > $availableStock) {
                     throw ValidationException::withMessages([
                         'stock' => [
-                            'Stock insuffisant pour : '.$lockedProduct->name.'. Quantité disponible : '.$availableStock.'.',
+                            'Stock insuffisant pour : '.$lockedProduct->name.
+                            '. Quantité disponible : '.$availableStock.'.',
                         ],
                     ]);
                 }
@@ -168,7 +191,7 @@ class OrderController extends Controller
             }
 
             $subtotal = round($subtotal, 2);
-            $shippingCost = 0;
+            $shippingCost = $this->resolveShippingCost($subtotal);
             $total = round($subtotal + $shippingCost, 2);
 
             $order = Order::create([
@@ -180,11 +203,9 @@ class OrderController extends Controller
                 'shipping_cost' => $shippingCost,
                 'total' => $total,
 
-                // Informations de paiement
                 'payment_method' => $validated['payment_method'],
                 'payment_status' => 'pending',
 
-                // Informations de livraison
                 'shipping_name' => trim(
                     $validated['first_name'].' '.$validated['last_name']
                 ),
@@ -197,7 +218,6 @@ class OrderController extends Controller
             ]);
 
             foreach ($orderLines as $line) {
-
                 $orderItem = $order->items()->create([
                     'product_id' => $line['product']->id,
                     'product_name' => $line['product']->name,
@@ -207,19 +227,25 @@ class OrderController extends Controller
                     'line_total' => $line['line_total'],
                 ]);
 
-                StockMovement::recordOut($line['product'], $defaultWarehouseId, (int) $line['quantity'], [
-                    'movement_type' => StockMovement::TYPE_ORDER,
-                    'unit_price' => $line['unit_price'],
-                    'user_id' => $user->id,
-                    'reference_type' => 'order',
-                    'reference_id' => $order->id,
-                    'document_number' => $order->order_number,
-                    'idempotency_key' => 'order:'.$order->id.':item:'.$orderItem->id,
-                    'happened_at' => now(),
-                ]);
+                StockMovement::recordOut(
+                    $line['product'],
+                    $defaultWarehouseId,
+                    (int) $line['quantity'],
+                    [
+                        'movement_type' => StockMovement::TYPE_ORDER,
+                        'unit_price' => $line['unit_price'],
+                        'user_id' => $user->id,
+                        'reference_type' => 'order',
+                        'reference_id' => $order->id,
+                        'document_number' => $order->order_number,
+                        'idempotency_key' => 'order:'.$order->id.':item:'.$orderItem->id,
+                        'happened_at' => now(),
+                    ]
+                );
             }
 
-            // Vider le panier après création de la commande
+            Notification::createForOrder($order);
+
             CartItem::where('user_id', $user->id)->delete();
 
             return $order;
@@ -233,9 +259,6 @@ class OrderController extends Controller
 
     /**
      * Modifier le statut d'une commande.
-     * Route protégée par role:admin.
-     *
-     * Gestion de l'annulation et restauration du stock.
      */
     public function updateStatus(Request $request, Order $order)
     {
@@ -248,17 +271,13 @@ class OrderController extends Controller
         ]);
 
         $newStatus = $validated['status'];
-
         $userId = $request->user()->id;
 
         $updatedOrder = DB::transaction(function () use ($order, $newStatus, $userId) {
-
-            // Verrouiller la commande
             $lockedOrder = Order::whereKey($order->id)
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            // Empêcher la réactivation d'une commande annulée
             if (
                 $lockedOrder->status === 'cancelled'
                 && $newStatus !== 'cancelled'
@@ -270,7 +289,6 @@ class OrderController extends Controller
                 ]);
             }
 
-            // Empêcher l'annulation d'une commande livrée
             if (
                 $lockedOrder->status === 'delivered'
                 && $newStatus === 'cancelled'
@@ -282,7 +300,6 @@ class OrderController extends Controller
                 ]);
             }
 
-            // Restituer le stock uniquement lors de la première annulation
             if (
                 $newStatus === 'cancelled'
                 && $lockedOrder->status !== 'cancelled'
@@ -295,7 +312,6 @@ class OrderController extends Controller
                 );
             }
 
-            // Modifier le statut
             $lockedOrder->update([
                 'status' => $newStatus,
             ]);
@@ -314,7 +330,6 @@ class OrderController extends Controller
 
     /**
      * Modifier le statut du paiement.
-     * Route protégée par role:admin.
      */
     public function updatePaymentStatus(Request $request, Order $order)
     {
@@ -325,8 +340,6 @@ class OrderController extends Controller
                 'in:pending,paid,failed,refunded',
             ],
         ]);
-
-        $userId = $request->user()->id;
 
         $updatedOrder = DB::transaction(function () use ($order, $validated) {
             $lockedOrder = Order::whereKey($order->id)
@@ -341,7 +354,7 @@ class OrderController extends Controller
         }, 3);
 
         $message = $validated['payment_status'] === 'refunded'
-            ? 'Le statut du paiement a été mis à jour. Aucun retour en stock automatique n’a été enregistré.'
+            ? "Le statut du paiement a été mis à jour. Aucun retour en stock automatique n'a été enregistré."
             : 'Le statut du paiement a été mis à jour.';
 
         return response()->json([
@@ -360,94 +373,116 @@ class OrderController extends Controller
     {
         $validated = $request->validate([
             'items' => ['required', 'array', 'min:1', 'max:100'],
-            'items.*.order_item_id' => ['required', 'integer', 'distinct', 'exists:order_items,id'],
-            'items.*.quantity' => ['required', 'integer', 'min:1', 'max:100000'],
+            'items.*.order_item_id' => [
+                'required',
+                'integer',
+                'distinct',
+                'exists:order_items,id',
+            ],
+            'items.*.quantity' => [
+                'required',
+                'integer',
+                'min:1',
+                'max:100000',
+            ],
             'idempotency_key' => ['required', 'string', 'max:150'],
             'notes' => ['nullable', 'string', 'max:2000'],
         ]);
 
         $userId = $request->user()->id;
 
-        [$returnedOrder, $replayed] = DB::transaction(function () use ($order, $validated, $userId): array {
-            $lockedOrder = Order::whereKey($order->id)
-                ->lockForUpdate()
-                ->firstOrFail();
+        [$returnedOrder, $replayed] = DB::transaction(
+            function () use ($order, $validated, $userId): array {
+                $lockedOrder = Order::whereKey($order->id)
+                    ->lockForUpdate()
+                    ->firstOrFail();
 
-            $orderItems = $lockedOrder->items()
-                ->lockForUpdate()
-                ->get()
-                ->keyBy('id');
+                $orderItems = $lockedOrder->items()
+                    ->lockForUpdate()
+                    ->get()
+                    ->keyBy('id');
 
-            $warehouseId = StockMovement::defaultWarehouseId();
-            $hasNewReturn = false;
+                $warehouseId = StockMovement::defaultWarehouseId();
+                $hasNewReturn = false;
 
-            foreach ($validated['items'] as $line) {
-                $item = $orderItems->get((int) $line['order_item_id']);
+                foreach ($validated['items'] as $line) {
+                    $item = $orderItems->get((int) $line['order_item_id']);
 
-                if (! $item) {
-                    throw ValidationException::withMessages([
-                        'items' => ['Une ligne de retour n’appartient pas à cette commande.'],
-                    ]);
-                }
+                    if (! $item) {
+                        throw ValidationException::withMessages([
+                            'items' => [
+                                "Une ligne de retour n'appartient pas à cette commande.",
+                            ],
+                        ]);
+                    }
 
-                $movementKey = 'order_return:'.$lockedOrder->id.':'.$item->id.':'.$validated['idempotency_key'];
-                $existingMovement = StockMovement::query()
-                    ->where('idempotency_key', $movementKey)
-                    ->first();
+                    $movementKey = 'order_return:'.$lockedOrder->id.':'.
+                        $item->id.':'.$validated['idempotency_key'];
 
-                if ($existingMovement) {
-                    StockMovement::assertSameOperation($existingMovement, [
-                        'product_id' => (int) $item->product_id,
-                        'warehouse_id' => $warehouseId,
-                        'location_id' => null,
+                    $existingMovement = StockMovement::query()
+                        ->where('idempotency_key', $movementKey)
+                        ->first();
+
+                    if ($existingMovement) {
+                        StockMovement::assertSameOperation($existingMovement, [
+                            'product_id' => (int) $item->product_id,
+                            'warehouse_id' => $warehouseId,
+                            'location_id' => null,
+                            'movement_type' => StockMovement::TYPE_ORDER_RETURN,
+                            'direction' => StockMovement::DIRECTION_IN,
+                            'quantity' => (int) $line['quantity'],
+                            'notes' => $validated['notes'] ?? null,
+                        ]);
+
+                        continue;
+                    }
+
+                    $quantity = (int) $line['quantity'];
+                    $remainingQuantity = (int) $item->quantity -
+                        (int) $item->returned_quantity;
+
+                    if ($quantity > $remainingQuantity) {
+                        throw ValidationException::withMessages([
+                            'items' => [
+                                'Quantité retournée supérieure au restant retournable pour '.
+                                $item->product_name.'. Restant : '.$remainingQuantity.'.',
+                            ],
+                        ]);
+                    }
+
+                    $product = $item->product_id
+                        ? Product::find($item->product_id)
+                        : null;
+
+                    if (! $product) {
+                        throw ValidationException::withMessages([
+                            'items' => [
+                                'Le produit de la ligne '.$item->product_name.
+                                " n'est plus disponible.",
+                            ],
+                        ]);
+                    }
+
+                    StockMovement::recordIn($product, $warehouseId, $quantity, [
                         'movement_type' => StockMovement::TYPE_ORDER_RETURN,
-                        'direction' => StockMovement::DIRECTION_IN,
-                        'quantity' => (int) $line['quantity'],
+                        'unit_price' => $item->unit_price,
+                        'user_id' => $userId,
+                        'reference_type' => 'order',
+                        'reference_id' => $lockedOrder->id,
+                        'document_number' => $lockedOrder->order_number,
+                        'idempotency_key' => $movementKey,
                         'notes' => $validated['notes'] ?? null,
+                        'happened_at' => now(),
                     ]);
 
-                    continue;
+                    $item->increment('returned_quantity', $quantity);
+                    $hasNewReturn = true;
                 }
 
-                $quantity = (int) $line['quantity'];
-                $remainingQuantity = (int) $item->quantity - (int) $item->returned_quantity;
-
-                if ($quantity > $remainingQuantity) {
-                    throw ValidationException::withMessages([
-                        'items' => [
-                            'Quantité retournée supérieure au restant retournable pour '.$item->product_name.'. Restant : '.$remainingQuantity.'.',
-                        ],
-                    ]);
-                }
-
-                $product = $item->product_id
-                    ? Product::find($item->product_id)
-                    : null;
-
-                if (! $product) {
-                    throw ValidationException::withMessages([
-                        'items' => ['Le produit de la ligne '.$item->product_name.' n’est plus disponible.'],
-                    ]);
-                }
-
-                StockMovement::recordIn($product, $warehouseId, $quantity, [
-                    'movement_type' => StockMovement::TYPE_ORDER_RETURN,
-                    'unit_price' => $item->unit_price,
-                    'user_id' => $userId,
-                    'reference_type' => 'order',
-                    'reference_id' => $lockedOrder->id,
-                    'document_number' => $lockedOrder->order_number,
-                    'idempotency_key' => $movementKey,
-                    'notes' => $validated['notes'] ?? null,
-                    'happened_at' => now(),
-                ]);
-
-                $item->increment('returned_quantity', $quantity);
-                $hasNewReturn = true;
-            }
-
-            return [$lockedOrder, ! $hasNewReturn];
-        }, 3);
+                return [$lockedOrder, ! $hasNewReturn];
+            },
+            3
+        );
 
         return response()->json([
             'message' => $replayed
@@ -461,8 +496,15 @@ class OrderController extends Controller
         ]);
     }
 
-    private function restoreOrderStock(Order $order, string $movementType, string $keyPrefix, int $userId): void
-    {
+    /**
+     * Restaurer le stock d'une commande.
+     */
+    private function restoreOrderStock(
+        Order $order,
+        string $movementType,
+        string $keyPrefix,
+        int $userId
+    ): void {
         $warehouseId = StockMovement::defaultWarehouseId();
 
         foreach ($order->items()->lockForUpdate()->get() as $item) {
@@ -558,7 +600,6 @@ class OrderController extends Controller
         $lastDate = $now->copy()->startOfDay();
 
         while ($currentDate->lte($lastDate)) {
-
             $date = $currentDate->toDateString();
             $dayData = $dailyStats->get($date);
 
@@ -595,35 +636,27 @@ class OrderController extends Controller
 
         return response()->json([
             'monthly_revenue' => round((float) $monthlyRevenue, 2),
-
             'monthly_orders' => (clone $monthlyOrders)->count(),
-
             'monthly_pending_orders' => (clone $monthlyOrders)
                 ->where('status', 'pending')
                 ->count(),
-
             'revenue_growth' => $revenueGrowth !== null
                 ? round($revenueGrowth, 1)
                 : null,
-
             'stock_value' => round((float) $stockValue, 2),
             'stock_quantity' => (int) $stockQuantity,
             'stock_alerts' => $stockAlerts,
-
             'total_orders' => Order::count(),
             'pending_orders' => Order::where('status', 'pending')->count(),
             'processing_orders' => Order::where('status', 'processing')->count(),
             'shipped_orders' => Order::where('status', 'shipped')->count(),
             'delivered_orders' => Order::where('status', 'delivered')->count(),
             'cancelled_orders' => Order::where('status', 'cancelled')->count(),
-
             'revenue' => round(
                 (float) $this->applyRevenueRules(Order::query())->sum('total'),
                 2
             ),
-
             'sales_chart' => $salesChart,
-
             'recent_orders' => Order::with([
                 'user',
                 'items.product',
@@ -634,6 +667,9 @@ class OrderController extends Controller
         ]);
     }
 
+    /**
+     * Vue d'ensemble du dashboard administrateur.
+     */
     public function adminOverview(): JsonResponse
     {
         $now = Carbon::now();
@@ -646,7 +682,16 @@ class OrderController extends Controller
             ->where('created_at', '>=', $monthStart)
             ->where('created_at', '<', $nextMonthStart);
 
-        $monthlyRevenue = $this->applyRevenueRules(clone $monthlyOrders)->sum('total');
+        $monthlyAggregates = (clone $monthlyOrders)
+            ->selectRaw(
+                'COALESCE(SUM(CASE WHEN status != ? AND (payment_status IS NULL OR payment_status NOT IN (?, ?)) THEN total ELSE 0 END), 0) as revenue, COUNT(*) as orders, COALESCE(SUM(CASE WHEN status = ? THEN 1 ELSE 0 END), 0) as pending_orders',
+                ['cancelled', 'failed', 'refunded', 'pending']
+            )
+            ->first();
+
+        $monthlyRevenue = (float) ($monthlyAggregates->revenue ?? 0);
+        $monthlyOrderCount = (int) ($monthlyAggregates->orders ?? 0);
+        $monthlyPendingOrders = (int) ($monthlyAggregates->pending_orders ?? 0);
 
         $previousRevenue = $this->applyRevenueRules(
             Order::query()
@@ -658,19 +703,16 @@ class OrderController extends Controller
             ? (($monthlyRevenue - $previousRevenue) / $previousRevenue) * 100
             : null;
 
-        $monthlyOrderCount = (clone $monthlyOrders)->count();
+        $stockAggregates = Product::query()
+            ->where('is_active', true)
+            ->selectRaw(
+                'COALESCE(SUM(stock), 0) as quantity, COALESCE(SUM(price * stock), 0) as value, COALESCE(SUM(CASE WHEN stock <= ? THEN 1 ELSE 0 END), 0) as alert_count, COALESCE(SUM(CASE WHEN stock <= 0 THEN 1 ELSE 0 END), 0) as out_of_stock',
+                [self::LOW_STOCK_THRESHOLD]
+            )
+            ->first();
 
-        $monthlyPendingOrders = (clone $monthlyOrders)
-            ->where('status', 'pending')
-            ->count();
-
-        $activeProducts = Product::query()->where('is_active', true);
-
-        $stockQuantity = (clone $activeProducts)->sum('stock');
-
-        $stockValue = (clone $activeProducts)
-            ->selectRaw('COALESCE(SUM(price * stock), 0) as total')
-            ->value('total');
+        $stockQuantity = (int) ($stockAggregates->quantity ?? 0);
+        $stockValue = (float) ($stockAggregates->value ?? 0);
 
         $alerts = Product::query()
             ->where('is_active', true)
@@ -695,10 +737,7 @@ class OrderController extends Controller
                 ];
             });
 
-        $alertCount = Product::query()
-            ->where('is_active', true)
-            ->where('stock', '<=', self::LOW_STOCK_THRESHOLD)
-            ->count();
+        $alertCount = (int) ($stockAggregates->alert_count ?? 0);
 
         $recentOrders = Order::with([
             'user:id,name',
@@ -737,10 +776,7 @@ class OrderController extends Controller
 
         $toProcess = Order::whereIn('status', ['pending', 'processing'])->count();
 
-        $outOfStock = Product::query()
-            ->where('is_active', true)
-            ->where('stock', '<=', 0)
-            ->count();
+        $outOfStock = (int) ($stockAggregates->out_of_stock ?? 0);
 
         return response()->json([
             'monthly_revenue' => round((float) $monthlyRevenue, 2),
@@ -769,6 +805,9 @@ class OrderController extends Controller
         ]);
     }
 
+    /**
+     * Données du graphique administrateur.
+     */
     public function adminChart(Request $request): JsonResponse
     {
         $validated = $request->validate([
@@ -782,7 +821,6 @@ class OrderController extends Controller
         ]);
 
         $period = $validated['period'] ?? '30d';
-
         $now = Carbon::now();
 
         $labels = [];
@@ -793,6 +831,7 @@ class OrderController extends Controller
         if ($period === 'year') {
             $selectedYear = (int) ($validated['year'] ?? $now->year);
             $start = Carbon::create($selectedYear, 1, 1, 0, 0, 0);
+
             $end = $selectedYear === $now->year
                 ? $now->copy()->endOfMonth()
                 : Carbon::create($selectedYear, 12, 31, 23, 59, 59);
@@ -808,18 +847,8 @@ class OrderController extends Controller
                 ->keyBy('period_key');
 
             $frenchMonths = [
-                'Jan',
-                'Fév',
-                'Mar',
-                'Avr',
-                'Mai',
-                'Juin',
-                'Juil',
-                'Août',
-                'Sep',
-                'Oct',
-                'Nov',
-                'Déc',
+                'Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Juin',
+                'Juil', 'Août', 'Sep', 'Oct', 'Nov', 'Déc',
             ];
 
             for ($month = 1; $month <= 12; $month++) {
@@ -851,7 +880,6 @@ class OrderController extends Controller
                 ->keyBy('period_key');
 
             $dayNames = ['Dim', 'Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam'];
-
             $cursor = $start->copy();
 
             while ($cursor->lte($end)) {
@@ -861,6 +889,7 @@ class OrderController extends Controller
                 $labels[] = $period === '7d'
                     ? $dayNames[(int) $cursor->format('w')]
                     : $cursor->format('d/m');
+
                 $revenueData[] = round((float) ($row->revenue ?? 0), 2);
                 $ordersData[] = (int) ($row->orders ?? 0);
 
@@ -885,6 +914,9 @@ class OrderController extends Controller
         ]);
     }
 
+    /**
+     * Règles de calcul du chiffre d'affaires.
+     */
     private function applyRevenueRules(Builder $query): Builder
     {
         return $query

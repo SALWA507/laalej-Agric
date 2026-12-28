@@ -2,9 +2,12 @@
 <?php
 
 use App\Http\Controllers\Api\AddressController;
+use App\Http\Controllers\Api\AdminCrmController;
+use App\Http\Controllers\Api\AdminCustomerController;
+use App\Http\Controllers\Api\AdminNotificationController;
 use App\Http\Controllers\Api\AdminPosSaleController;
 use App\Http\Controllers\Api\AdminPriceRequestController;
-use App\Http\Controllers\Api\AdminReviewController;
+use App\Http\Controllers\Api\AdminSettingController;
 use App\Http\Controllers\Api\AdminStockController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CartController;
@@ -13,6 +16,7 @@ use App\Http\Controllers\Api\EquipmentController;
 use App\Http\Controllers\Api\FavoriteController;
 use App\Http\Controllers\Api\OrderController;
 use App\Http\Controllers\Api\ProductController;
+use App\Http\Controllers\Api\PublicSettingController;
 use App\Http\Controllers\Api\StoreReviewController;
 use App\Http\Controllers\PriceRequestController;
 use App\Http\Controllers\ProfileController;
@@ -28,7 +32,7 @@ Route::post('/register', [AuthController::class, 'register']);
 Route::post('/login', [AuthController::class, 'login']);
 
 // ==========================================
-// CATÉGORIES PUBLIQUES
+// CATÃ‰GORIES PUBLIQUES
 // ==========================================
 
 Route::get('/categories', [CategoryController::class, 'index']);
@@ -40,6 +44,7 @@ Route::get('/categories/{category}', [CategoryController::class, 'show']);
 
 Route::get('/products', [ProductController::class, 'index']);
 Route::get('/products/{product}', [ProductController::class, 'show']);
+Route::get('/settings/public', [PublicSettingController::class, 'show']);
 
 // ==========================================
 // PROMOTIONS PUBLIQUES
@@ -69,7 +74,7 @@ Route::get('/store-reviews', [StoreReviewController::class, 'index']);
 Route::post('/store-reviews', [StoreReviewController::class, 'store']);
 
 // ==========================================
-// ROUTES PROTÉGÉES
+// ROUTES PROTÃ‰GÃ‰ES
 // ==========================================
 
 Route::middleware('auth:sanctum')->group(function () {
@@ -142,7 +147,7 @@ Route::middleware('auth:sanctum')->group(function () {
     );
 
     // ======================================
-    // ÉQUIPEMENTS AGRICOLES DU CLIENT
+    // Ã‰QUIPEMENTS AGRICOLES DU CLIENT
     // ======================================
 
     Route::get('/equipments', [EquipmentController::class, 'index']);
@@ -158,12 +163,13 @@ Route::middleware('auth:sanctum')->group(function () {
 
     Route::middleware('role:admin')->group(function () {
 
-        // Gestion des catégories
+        // Gestion des catÃ©gories
         Route::post('/categories', [CategoryController::class, 'store']);
         Route::put('/categories/{category}', [CategoryController::class, 'update']);
         Route::delete('/categories/{category}', [CategoryController::class, 'destroy']);
 
         // Gestion des produits
+        Route::get('/admin/products', [ProductController::class, 'adminIndex']);
         Route::post('/products', [ProductController::class, 'store']);
         Route::put('/products/{product}', [ProductController::class, 'update']);
         Route::patch('/products/{product}', [ProductController::class, 'update']);
@@ -244,6 +250,7 @@ Route::middleware('auth:sanctum')->group(function () {
         );
 
         Route::get('/admin/stock/overview', [AdminStockController::class, 'overview']);
+        Route::get('/admin/stock/alerts', [AdminStockController::class, 'alerts']);
         Route::get('/admin/stock/products', [AdminStockController::class, 'products']);
         Route::get('/admin/stock/movements', [AdminStockController::class, 'movements']);
         Route::post('/admin/stock/movements', [AdminStockController::class, 'storeMovement']);
@@ -267,6 +274,46 @@ Route::middleware('auth:sanctum')->group(function () {
 
         Route::get('/admin/stock/adjustments', [AdminStockController::class, 'adjustments']);
         Route::post('/admin/stock/adjustments', [AdminStockController::class, 'storeAdjustment']);
+
+        // ==================================
+        // CRM & CUISINE INTERNE
+        // ==================================
+        Route::get('/admin/crm/overview', [AdminCrmController::class, 'overview']);
+        Route::get('/admin/crm/meta', [AdminCrmController::class, 'meta']);
+
+        Route::get('/admin/crm/tasks', [AdminCrmController::class, 'tasks']);
+        Route::post('/admin/crm/tasks', [AdminCrmController::class, 'storeTask']);
+        Route::get('/admin/crm/tasks/{task}', [AdminCrmController::class, 'showTask']);
+        Route::put('/admin/crm/tasks/{task}', [AdminCrmController::class, 'updateTask']);
+        Route::delete('/admin/crm/tasks/{task}', [AdminCrmController::class, 'destroyTask']);
+
+        Route::get('/admin/crm/opportunities', [AdminCrmController::class, 'opportunities']);
+        Route::post('/admin/crm/opportunities', [AdminCrmController::class, 'storeOpportunity']);
+        Route::get('/admin/crm/opportunities/{opportunity}', [AdminCrmController::class, 'showOpportunity']);
+        Route::put('/admin/crm/opportunities/{opportunity}', [AdminCrmController::class, 'updateOpportunity']);
+        Route::delete('/admin/crm/opportunities/{opportunity}', [AdminCrmController::class, 'destroyOpportunity']);
+        Route::post('/admin/crm/opportunities/{opportunity}/activities', [AdminCrmController::class, 'storeActivity']);
+
+        // ==================================
+        // CLIENTS & EXPLOITATIONS
+        // ==================================
+        Route::get('/admin/crm/customers-export', [AdminCustomerController::class, 'export']);
+        Route::get('/admin/crm/customers', [AdminCustomerController::class, 'index']);
+        Route::post('/admin/crm/customers', [AdminCustomerController::class, 'store']);
+        Route::get('/admin/crm/customers/{customer}', [AdminCustomerController::class, 'show']);
+        Route::put('/admin/crm/customers/{customer}', [AdminCustomerController::class, 'update']);
+        Route::delete('/admin/crm/customers/{customer}', [AdminCustomerController::class, 'destroy']);
+        Route::get('/admin/crm/customers/{customer}/360', [AdminCustomerController::class, 'fiche360']);
+
+        // ==================================
+        // PARAMÈTRES BOUTIQUE
+        // ==================================
+        Route::get('/admin/notifications', [AdminNotificationController::class, 'index']);
+        Route::post('/admin/notifications/read-all', [AdminNotificationController::class, 'markAllRead']);
+        Route::post('/admin/notifications/{notification}/read', [AdminNotificationController::class, 'markRead']);
+
+        Route::get('/admin/settings', [AdminSettingController::class, 'show']);
+        Route::put('/admin/settings', [AdminSettingController::class, 'update']);
 
     });
 

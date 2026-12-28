@@ -14,7 +14,7 @@
 .admin-sidebar {
   position: fixed;
   inset: 0 auto 0 0;
-  z-index: 100;
+  z-index: 140;
   display: flex;
   flex-direction: column;
   width: 248px;
@@ -239,7 +239,7 @@
 .admin-topbar {
   position: sticky;
   top: 0;
-  z-index: 50;
+  z-index: 120;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -348,13 +348,23 @@
   color: #91a0b4;
 }
 
+.admin-notification-wrap {
+  position: relative;
+}
+
 .admin-notification-button {
   position: relative;
   width: 39px;
   padding: 0;
 }
 
-.admin-notification-button span {
+.admin-notification-button.open {
+  border-color: #c91635;
+  color: #c91635;
+  background: #fff8f9;
+}
+
+.admin-notification-dot {
   position: absolute;
   top: 7px;
   right: 7px;
@@ -363,6 +373,216 @@
   border: 1px solid #fff;
   border-radius: 50%;
   background: #e51d3f;
+}
+
+.admin-notification-panel {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  width: 355px;
+  max-height: 410px;
+  background: #fff;
+  border: 1px solid #e6e9ef;
+  border-radius: 12px;
+  box-shadow: 0 10px 28px rgba(20, 35, 55, 0.12);
+  z-index: 120;
+  overflow: hidden;
+}
+
+.admin-notification-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 13px;
+  border-bottom: 1px solid #edf0f4;
+  flex-shrink: 0;
+}
+
+.admin-notification-panel-title {
+  margin: 0;
+  color: #1f2f44;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.admin-notification-panel-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: #fff1f3;
+  color: #c91635;
+  font-size: 10px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.admin-notification-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #d8dde6 transparent;
+}
+
+.admin-notification-list::-webkit-scrollbar {
+  width: 4px;
+}
+
+.admin-notification-list::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: #d8dde6;
+}
+
+.admin-notification-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 13px;
+  border: 0;
+  border-bottom: 1px solid #eef1f5;
+  border-radius: 0;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.admin-notification-item:last-child {
+  border-bottom: 0;
+}
+
+.admin-notification-item.unread {
+  background: #fcfdff;
+}
+
+.admin-notification-item:hover {
+  background: #f7f9fc;
+}
+
+.admin-notification-item:focus-visible {
+  outline: 2px solid rgba(201, 22, 53, 0.35);
+  outline-offset: -2px;
+}
+
+.admin-notification-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.admin-notification-icon.order {
+  color: #1d6fd8;
+  background: #eef5ff;
+}
+
+.admin-notification-icon.stock {
+  color: #d44a1c;
+  background: #fff2ed;
+}
+
+.admin-notification-icon.quote {
+  color: #0b8a66;
+  background: #edfaf6;
+}
+
+.admin-notification-icon.task {
+  color: #7a5a00;
+  background: #fff8df;
+}
+
+.admin-notification-content {
+  display: block;
+  min-width: 0;
+  flex: 1;
+}
+
+.admin-notification-text {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  color: #41546c;
+  font-size: 11.5px;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin-notification-text strong {
+  color: #1f2f44;
+  font-weight: 700;
+}
+
+.admin-notification-time {
+  display: block;
+  margin-top: 3px;
+  color: #8a98aa;
+  font-size: 10.5px;
+}
+
+.admin-notification-unread {
+  width: 6px;
+  height: 6px;
+  margin-top: 5px;
+  border-radius: 50%;
+  background: #c91635;
+  flex-shrink: 0;
+}
+
+.admin-notification-panel-foot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 9px 12px;
+  border-top: 1px solid #edf0f4;
+  background: #fafbfd;
+  flex-shrink: 0;
+}
+
+.admin-notification-readall {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 26px;
+  padding: 0 10px;
+  border: 0;
+  background: none;
+  color: #c91635;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.admin-notification-readall:hover {
+  text-decoration: underline;
+}
+
+.admin-notification-readall:disabled {
+  color: #aab5c2;
+  cursor: not-allowed;
+}
+
+.admin-notification-readall:disabled:hover {
+  text-decoration: none;
+}
+
+.admin-notification-empty {
+  margin: 0;
+  padding: 24px 16px;
+  color: #8a98aa;
+  font-size: 12px;
+  text-align: center;
 }
 
 .admin-depots-badge {
@@ -413,7 +633,7 @@
   .admin-sidebar-overlay {
     position: fixed;
     inset: 0;
-    z-index: 90;
+    z-index: 130;
     display: block;
     border: 0;
     background: rgba(0, 0, 0, 0.4);
@@ -459,4 +679,24 @@
   .admin-new-product {
     flex: 1;
   }
+
+  .admin-notification-wrap {
+    position: static;
+  }
+
+  .admin-notification-panel {
+    right: 0;
+    left: 0;
+    width: auto;
+    max-width: none;
+  }
+}
+/* ===== COMPACT LAYOUT : 4 ADMIN PAGES ===== */
+
+.admin-page-content-compact {
+  padding: 20px 24px;
+}
+
+.admin-page-content-compact > * {
+  zoom: 0.90;
 }

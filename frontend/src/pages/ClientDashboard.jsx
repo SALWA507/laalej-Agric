@@ -19,26 +19,25 @@ import {
   Menu,
   ChevronRight,
   ShieldCheck,
-  MessageCircle,
   Printer,
   Cog,
   Wrench,
   Plus,
   X,
   Save,
-  Droplets,
   Trash2,
 } from 'lucide-react'
 
 import api, {
   fetchEquipments,
+  fetchFavorites as getFavorites,
   createEquipment,
   deleteEquipment,
 } from '../services/api'
+import ClientQuotes from './ClientQuotes'
 
 import './ClientDashboard.css'
 
-const DRAFT_ORDER_STATUS = 'draft'
 const DELIVERED_ORDER_STATUS = 'delivered'
 const ORDER_TRACKING_STEP_COUNT = 4
 
@@ -54,15 +53,12 @@ function ClientDashboard() {
 
   const [user, setUser] = useState(null)
   const [orders, setOrders] = useState([])
-  const [cartItems, setCartItems] = useState([])
   const [quotes, setQuotes] = useState([])
 
   const [loading, setLoading] = useState(true)
   const [ordersLoading, setOrdersLoading] = useState(false)
-  const [quotesLoading, setQuotesLoading] = useState(false)
 
   const [ordersError, setOrdersError] = useState('')
-  const [quotesError, setQuotesError] = useState('')
   const [error, setError] = useState('')
 
   const [activeSection, setActiveSection] = useState('overview')
@@ -93,14 +89,16 @@ function ClientDashboard() {
   useEffect(() => {
     if (!user) return
 
-    setProfileForm({
-      first_name: user.first_name || '',
-      last_name: user.last_name || '',
-      phone: user.phone || '',
-      email: user.email || '',
-      company_name: user.company_name || '',
-      tax_id: user.tax_id || '',
-      city: user.city || '',
+    queueMicrotask(() => {
+      setProfileForm({
+        first_name: user.first_name || '',
+        last_name: user.last_name || '',
+        phone: user.phone || '',
+        email: user.email || '',
+        company_name: user.company_name || '',
+        tax_id: user.tax_id || '',
+        city: user.city || '',
+      })
     })
   }, [user])
 
@@ -231,6 +229,32 @@ function ClientDashboard() {
     return true
   }
 
+  const fetchOrders = async () => {
+    setOrdersLoading(true)
+    setOrdersError('')
+
+    try {
+      const ordersResponse = await api.get('/orders', { params: { per_page: 100 } })
+
+      const ordersData =
+        ordersResponse.data?.data?.data ||
+        ordersResponse.data?.data ||
+        ordersResponse.data?.orders ||
+        ordersResponse.data
+
+      setOrders(Array.isArray(ordersData) ? ordersData : [])
+    } catch (err) {
+      console.error('Erreur chargement commandes:', err)
+      if (handleUnauthorized(err)) return
+      setOrdersError(
+        err.response?.data?.message ||
+        'Impossible de charger vos commandes.'
+      )
+    } finally {
+      setOrdersLoading(false)
+    }
+  }
+
   // --------------------------------------------------
   // CHARGEMENT INITIAL : CLIENT ET COMMANDES
   // --------------------------------------------------
@@ -241,11 +265,10 @@ function ClientDashboard() {
       setError('')
 
       try {
-        const [userResponse, ordersResponse, cartResponse] =
+        const [userResponse, ordersResponse] =
           await Promise.all([
             api.get('/user'),
             api.get('/orders', { params: { per_page: 100 } }),
-            api.get('/cart'),
           ])
 
         const userData =
@@ -259,11 +282,8 @@ function ClientDashboard() {
           ordersResponse.data?.orders ||
           ordersResponse.data
 
-        const cartData = cartResponse.data?.data
-
         setUser(userData || null)
         setOrders(Array.isArray(ordersData) ? ordersData : [])
-        setCartItems(Array.isArray(cartData) ? cartData : [])
       } catch (err) {
         console.error('Erreur chargement espace client:', err)
 
@@ -290,8 +310,7 @@ function ClientDashboard() {
     setFavoritesError('')
 
     try {
-      const response = await api.get('/favorites')
-      const data = response.data
+      const data = await getFavorites()
 
       const favoriteList = Array.isArray(data)
         ? data
@@ -322,7 +341,9 @@ function ClientDashboard() {
 
   useEffect(() => {
     if (activeSection === 'favorites' || activeSection === 'overview') {
-      fetchFavorites()
+      queueMicrotask(() => {
+        fetchFavorites()
+      })
     }
   }, [activeSection])
 
@@ -404,7 +425,9 @@ function ClientDashboard() {
 
   useEffect(() => {
     if (activeSection === 'equipment') {
-      loadEquipments()
+      queueMicrotask(() => {
+        loadEquipments()
+      })
     }
   }, [activeSection])
 
@@ -541,7 +564,9 @@ function ClientDashboard() {
 
   useEffect(() => {
     if (activeSection === 'addresses') {
-      fetchAddresses()
+      queueMicrotask(() => {
+        fetchAddresses()
+      })
     }
   }, [activeSection])
 
@@ -681,9 +706,6 @@ function ClientDashboard() {
   // --------------------------------------------------
 
   const fetchQuotes = async () => {
-    setQuotesLoading(true)
-    setQuotesError('')
-
     try {
       const response = await api.get('/price-requests')
       const responseData = response.data?.data
@@ -701,19 +723,14 @@ function ClientDashboard() {
       console.error('Erreur chargement devis:', err)
 
       if (handleUnauthorized(err)) return
-
-      setQuotesError(
-        err.response?.data?.message ||
-        'Impossible de charger vos demandes de devis.'
-      )
-    } finally {
-      setQuotesLoading(false)
     }
   }
 
   useEffect(() => {
     if (activeSection === 'quotes') {
-      fetchQuotes()
+      queueMicrotask(() => {
+        fetchQuotes()
+      })
     }
   }, [activeSection])
 
@@ -800,10 +817,7 @@ function ClientDashboard() {
     const statuses = {
       pending: { label: 'En attente', color: 'pending' },
       confirmed: { label: 'Confirmée', color: 'confirmed' },
-      processing: {
-        label: 'En cours de préparation',
-        color: 'processing',
-      },
+      processing: { label: 'En préparation', color: 'processing' },
       shipped: { label: 'Expédiée', color: 'shipped' },
       delivered: { label: 'Livrée', color: 'delivered' },
       cancelled: { label: 'Annulée', color: 'cancelled' },
@@ -854,46 +868,17 @@ function ClientDashboard() {
   // STATISTIQUES COMMANDES
   // --------------------------------------------------
 
-  // Une commande dont le formulaire final n'a pas encore été validé n'est pas
-  // enregistrée dans la table orders : elle est représentée par le panier.
-  const draftOrder = cartItems.length
-    ? {
-        id: 'panier-en-cours',
-        isDraft: true,
-        status: DRAFT_ORDER_STATUS,
-        order_number: 'En cours',
-        created_at: cartItems.reduce(
-          (oldest, item) =>
-            !oldest || new Date(item.created_at) < new Date(oldest)
-              ? item.created_at
-              : oldest,
-          null
-        ),
-        items: cartItems.map((item) => ({
-          id: `panier-${item.id}`,
-          product_id: item.product_id,
-          product: item.product,
-          product_name: item.product?.name || 'Produit',
-          product_reference: item.product?.reference || '',
-          quantity: Number(item.quantity || 0),
-          unit_price: item.unit_price,
-          line_total: item.line_total,
-        })),
-        total: cartItems.reduce(
-          (sum, item) => sum + Number(item.line_total ?? 0),
-          0
-        ),
-      }
-    : null
+  const allOrders = orders
 
-  const inProgressOrders = draftOrder ? [draftOrder] : []
+  const inProgressOrders = orders.filter((order) => {
+    const status = normalizeOrderStatus(order.status)
+
+    return status !== DELIVERED_ORDER_STATUS && status !== 'cancelled'
+  })
 
   const deliveredOrders = orders.filter(
-    (order) =>
-      normalizeOrderStatus(order.status) === DELIVERED_ORDER_STATUS
+    (order) => normalizeOrderStatus(order.status) === DELIVERED_ORDER_STATUS,
   )
-
-  const allOrders = orders
 
   const filteredOrders =
     orderFilter === 'progress'
@@ -915,184 +900,6 @@ function ClientDashboard() {
   const tractorCount = equipmentItems.filter(
     (item) => item.type === 'tractor'
   ).length
-
-  // --------------------------------------------------
-  // STATUTS DEVIS
-  // --------------------------------------------------
-
-  const getQuoteProductName = (quote) => {
-    return (
-      quote?.product?.name ||
-      quote?.product?.title ||
-      quote?.product_name ||
-      'Produit non renseigné'
-    )
-  }
-
-  const getQuoteNumber = (quote) => {
-    return quote?.quote_number || `DEV-${quote?.id}`
-  }
-
-  const getQuoteAmount = (quote) => {
-    if (quote?.quoted_amount !== null && quote?.quoted_amount !== undefined) {
-      return quote.quoted_amount
-    }
-
-    return quote?.subtotal
-  }
-
-  const handleQuoteWhatsApp = (quote) => {
-    const message = [
-      'Bonjour Laalej Agricole,',
-      '',
-      `Je souhaite avoir des informations concernant mon devis ${getQuoteNumber(quote)}.`,
-      `Produit : ${getQuoteProductName(quote)}`,
-      `Quantité : ${quote.quantity || 1}`,
-      `Montant : ${formatPrice(getQuoteAmount(quote))}`,
-      '',
-      'Merci.',
-    ].join('\n')
-
-    const url = `https://wa.me/212658491089?text=${encodeURIComponent(message)}`
-
-    window.open(url, '_blank', 'noopener,noreferrer')
-  }
-
-  const handlePrintQuote = (quote) => {
-    const printWindow = window.open('', '_blank', 'width=900,height=700')
-
-    if (!printWindow) {
-      window.alert('Veuillez autoriser les fenêtres pop-up pour imprimer le devis.')
-      return
-    }
-
-    const escapeHtml = (value) =>
-      String(value ?? '')
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#039;')
-
-    const productName = getQuoteProductName(quote)
-    const amount = getQuoteAmount(quote)
-
-    printWindow.document.write(`
-      <!DOCTYPE html>
-      <html lang="fr">
-        <head>
-          <meta charset="UTF-8" />
-          <title>Devis ${escapeHtml(getQuoteNumber(quote))}</title>
-          <style>
-            * { box-sizing: border-box; }
-            body {
-              font-family: Arial, sans-serif;
-              color: #17283d;
-              padding: 40px;
-              line-height: 1.6;
-            }
-            .header {
-              display: flex;
-              justify-content: space-between;
-              border-bottom: 3px solid #e51d3f;
-              padding-bottom: 20px;
-            }
-            .brand { font-size: 25px; font-weight: 800; }
-            .brand span { color: #e51d3f; }
-            h1 { margin-top: 30px; }
-            .details {
-              background: #f5f7fa;
-              padding: 20px;
-              margin: 25px 0;
-            }
-            table {
-              width: 100%;
-              border-collapse: collapse;
-              margin-top: 20px;
-            }
-            th, td {
-              border: 1px solid #dce2e9;
-              padding: 13px;
-              text-align: left;
-            }
-            th { background: #f1f3f6; }
-            .total {
-              text-align: right;
-              font-size: 21px;
-              font-weight: bold;
-              margin-top: 25px;
-            }
-            .footer {
-              margin-top: 60px;
-              border-top: 1px solid #ddd;
-              padding-top: 15px;
-            }
-          </style>
-        </head>
-        <body>
-          <div class="header">
-            <div>
-              <div class="brand">LA’ALEJ <span>AGRICOLE</span></div>
-              <p>Pièces agricoles, industrielles et automobiles</p>
-            </div>
-            <div>
-              <strong>DEVIS ${escapeHtml(getQuoteNumber(quote))}</strong>
-              <p>Date : ${escapeHtml(formatDate(quote.quoted_at || quote.created_at))}</p>
-            </div>
-          </div>
-
-          <h1>Votre devis</h1>
-
-          <div class="details">
-            <strong>Client :</strong> ${escapeHtml(fullName)}<br />
-            <strong>Identifiant :</strong> ${escapeHtml(clientNumber)}<br />
-            <strong>Conseiller :</strong> ${escapeHtml(quote.advisor_name || 'Non renseigné')}<br />
-            <strong>Validité :</strong> ${escapeHtml(formatDate(quote.valid_until))}
-          </div>
-
-          <table>
-            <thead>
-              <tr>
-                <th>Produit</th>
-                <th>Quantité</th>
-                <th>Prix unitaire</th>
-                <th>Sous-total</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td>${escapeHtml(productName)}</td>
-                <td>${escapeHtml(quote.quantity || 1)}</td>
-                <td>${escapeHtml(formatPrice(quote.unit_price))}</td>
-                <td>${escapeHtml(formatPrice(quote.subtotal))}</td>
-              </tr>
-            </tbody>
-          </table>
-
-          <div class="total">
-            Montant proposé :
-            ${escapeHtml(
-              amount !== null && amount !== undefined
-                ? formatPrice(amount)
-                : 'En attente'
-            )}
-          </div>
-
-          <div class="footer">
-            Laalej Agricole — Merci pour votre confiance.
-          </div>
-
-          <script>
-            window.onload = function () {
-              window.print();
-            };
-          </script>
-        </body>
-      </html>
-    `)
-
-    printWindow.document.close()
-  }
 
   // --------------------------------------------------
   // NAVIGATION
@@ -1119,6 +926,10 @@ function ClientDashboard() {
   }
 
   const handleMenuClick = (id) => {
+    if (id === 'orders' || id === 'overview') {
+      fetchOrders()
+    }
+
     setActiveSection(id)
     setSidebarOpen(false)
   }
@@ -1510,10 +1321,14 @@ const handleReorder = async (order) => {
           </nav>
 
           <div className="client-sidebar-bottom">
-            <Link to="/mes-demandes-de-devis" className="client-nav-item">
+            <button
+              type="button"
+              className={`client-nav-item ${activeSection === 'quotes' ? 'active' : ''}`}
+              onClick={() => handleMenuClick('quotes')}
+            >
               <FileText size={18} />
               <span>Mes demandes de devis</span>
-            </Link>
+            </button>
 
             <Link to="/suivi-colis" className="client-nav-item">
               <Truck size={18} />
@@ -1724,162 +1539,7 @@ const handleReorder = async (order) => {
               </div>
             </div>
           ) : activeSection === 'quotes' ? (
-            /* ==========================================
-               DEVIS & COTATIONS
-            ========================================== */
-
-            <div className="client-quotes-section">
-              <div className="client-quotes-title">
-                <div>
-                  <h1>Mes Demandes de Devis</h1>
-                  <p>
-                    Cotations personnalisées pour pièces d'usure,
-                    filtration en gros et matériel d'irrigation.
-                  </p>
-                </div>
-
-                <Link to="/mes-demandes-de-devis" className="client-new-quote">
-                  + Nouveau Devis
-                </Link>
-              </div>
-
-              {quotesLoading ? (
-                <div className="client-orders-message">
-                  <div className="client-loader" />
-                  <p>Chargement de vos demandes de devis...</p>
-                </div>
-              ) : quotesError ? (
-                <div className="client-orders-message client-orders-error">
-                  <p>{quotesError}</p>
-                  <button type="button" onClick={fetchQuotes}>Réessayer</button>
-                </div>
-              ) : quotes.length === 0 ? (
-                <div className="client-orders-message client-quotes-empty">
-                  <h2>Vous n'avez pas encore de demande de devis</h2>
-                  <p>Créez une demande sur-mesure depuis notre formulaire dédié.</p>
-                  <Link to="/mes-demandes-de-devis" className="client-new-quote">
-                    + Nouveau Devis
-                  </Link>
-                </div>
-              ) : (
-                <div className="client-quotes-list">
-                  {quotes.map((quote) => {
-                    const productName = getQuoteProductName(quote)
-                    const statusValue = String(quote.status || '').toLowerCase()
-
-                    const hasFinalAmount =
-                      quote.quoted_amount !== null &&
-                      quote.quoted_amount !== undefined
-
-                    const isValidated =
-                      ['quoted', 'approved'].includes(statusValue) &&
-                      hasFinalAmount
-
-                    const productText = [
-                      productName,
-                      quote.product_variant?.name,
-                      quote.notes,
-                    ].filter(Boolean).join(' ').toLowerCase()
-
-                    const isIrrigation =
-                      /pompe|irrigation|arrosage|immerg|solaire|eau/.test(productText)
-
-                    const isMachinery =
-                      /tracteur|pneu|agricole|machinisme|moteur/.test(productText)
-
-                    const QuoteProductIcon = isIrrigation
-                      ? Droplets
-                      : isMachinery
-                        ? Tractor
-                        : Cog
-
-                    const productDescription =
-                      quote.product_variant?.name ||
-                      quote.notes ||
-                      quote.product?.description ||
-                      ''
-
-                    const statusLabel =
-                      statusValue === 'rejected'
-                        ? 'Demande refusée'
-                        : statusValue === 'cancelled'
-                          ? 'Demande annulée'
-                          : isValidated
-                            ? 'Devis disponible'
-                            : 'En cours de traitement'
-
-                    return (
-                      <article className="client-quote-card" key={quote.id}>
-                        <div className="client-quote-header">
-                          <div className="client-quote-reference">
-                            <strong>Devis #{getQuoteNumber(quote)}</strong>
-                            <span>{formatDate(quote.created_at)}</span>
-                          </div>
-
-                          <span className={`client-quote-status ${statusValue}`}>
-                            {statusLabel}
-                          </span>
-                        </div>
-
-                        <div className="client-quote-product">
-                          <div className="client-quote-product-icon">
-                            <QuoteProductIcon size={27} strokeWidth={1.8} />
-                          </div>
-
-                          <div className="client-quote-product-info">
-                            <h3>{productName}</h3>
-                            {productDescription && <p>{productDescription}</p>}
-                          </div>
-
-                          <strong className="client-quote-price">
-                            {isValidated
-                              ? `${formatPrice(quote.quoted_amount)} HT`
-                              : 'En attente de confirmation'}
-                          </strong>
-                        </div>
-
-                        <div className="client-quote-confirmation">
-                          <span className="client-quote-confirmation-dot" />
-                          {isValidated
-                            ? 'Devis disponible pour confirmation'
-                            : statusValue === 'rejected'
-                              ? 'Cette demande a été refusée'
-                              : 'Votre demande est en cours de traitement'}
-                        </div>
-
-                        {isValidated && (
-                          <div className="client-quote-footer">
-                            <span>
-                              Conseiller assigné : {quote.advisor_name || 'Non renseigné'}
-                            </span>
-
-                            <div className="client-quote-actions">
-                              <button
-                                type="button"
-                                className="client-quote-whatsapp"
-                                onClick={() => handleQuoteWhatsApp(quote)}
-                              >
-                                <MessageCircle size={16} />
-                                Valider sur WhatsApp
-                              </button>
-
-                              <button
-                                type="button"
-                                className="client-quote-print"
-                                onClick={() => handlePrintQuote(quote)}
-                              >
-                                <Printer size={16} />
-                                Imprimer le devis
-                              </button>
-                            </div>
-                          </div>
-                        )}
-                      </article>
-                    )
-                  })}
-                </div>
-              )}
-            </div>
+            <ClientQuotes integrated />
 
           ) : activeSection === 'orders' ? (
             /* ==========================================
@@ -3196,7 +2856,7 @@ const handleReorder = async (order) => {
               <button
                 type="button"
                 className="client-order-button"
-                onClick={() => setActiveSection('overview')}
+                onClick={() => handleMenuClick('overview')}
               >
                 Retour à la vue d'ensemble
               </button>

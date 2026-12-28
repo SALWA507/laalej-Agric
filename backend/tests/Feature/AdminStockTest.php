@@ -503,6 +503,94 @@ class AdminStockTest extends TestCase
         $this->assertSame(15, (int) $product->fresh()->stock);
     }
 
+    public function test_location_adjustment_uses_real_balance_image_and_rejects_negative_stock(): void
+    {
+        $casablancaId = $this->defaultWarehouseId();
+        $product = Product::factory()->create([
+            'name' => 'Pièce en rayon',
+            'brand' => 'Marque Rayon',
+            'reference' => 'REF-RAYON',
+            'image' => 'products/rayon.jpg',
+            'stock' => 3,
+        ]);
+        $location = Location::create([
+            'warehouse_id' => $casablancaId,
+            'name' => 'Casier A1',
+            'code' => 'CAS-A1',
+            'is_active' => true,
+        ]);
+
+        StockMovement::recordIn($product, $casablancaId, 5, [
+            'location_id' => $location->id,
+            'movement_type' => StockMovement::TYPE_ENTRY,
+            'idempotency_key' => 'test-location-entry',
+        ]);
+
+        Sanctum::actingAs($this->admin());
+
+        $productsResponse = $this->getJson('/api/admin/stock/products?per_page=100')
+            ->assertOk();
+
+        $row = collect($productsResponse->json('data'))
+            ->firstWhere('location.id', $location->id);
+
+        $this->assertNotNull($row);
+        $this->assertSame('Pièce en rayon', $row['product']['name']);
+        $this->assertSame('Marque Rayon', $row['product']['brand']);
+        $this->assertSame('REF-RAYON', $row['product']['reference']);
+        $this->assertSame($product->fresh()->image_url, $row['product']['image_url']);
+        $this->assertStringEndsWith('/storage/products/rayon.jpg', $row['product']['image_url']);
+        $this->assertSame('CAS', $row['warehouse']['code']);
+        $this->assertSame('Casier A1', $row['location']['name']);
+        $this->assertSame(5, $row['quantity']);
+
+        $payload = [
+            'product_id' => $product->id,
+            'warehouse_id' => $casablancaId,
+            'location_id' => $location->id,
+            'direction' => 'in',
+            'quantity' => 3,
+            'reason' => 'Inventaire physique',
+            'idempotency_key' => 'test-location-adjustment-1',
+        ];
+
+        $this->postJson('/api/admin/stock/adjustments', $payload)
+            ->assertCreated()
+            ->assertJsonPath('replayed', false);
+
+        $this->assertDatabaseHas('stock_balances', [
+            'product_id' => $product->id,
+            'warehouse_id' => $casablancaId,
+            'location_id' => $location->id,
+            'quantity' => 8,
+        ]);
+        $this->assertSame(11, (int) $product->fresh()->stock);
+        $this->assertDatabaseHas('stock_movements', [
+            'product_id' => $product->id,
+            'warehouse_id' => $casablancaId,
+            'location_id' => $location->id,
+            'movement_type' => 'adjustment_in',
+            'quantity_before' => 5,
+            'quantity_after' => 8,
+        ]);
+
+        $this->postJson('/api/admin/stock/adjustments', $payload)
+            ->assertOk()
+            ->assertJsonPath('replayed', true);
+
+        $this->postJson('/api/admin/stock/adjustments', [
+            'product_id' => $product->id,
+            'warehouse_id' => $casablancaId,
+            'location_id' => $location->id,
+            'direction' => 'out',
+            'quantity' => 20,
+            'reason' => 'Perte',
+            'idempotency_key' => 'test-location-adjustment-negative',
+        ])->assertUnprocessable()->assertJsonValidationErrors('quantity');
+
+        $this->assertSame(11, (int) $product->fresh()->stock);
+    }
+
     public function test_transfer_moves_stock_without_changing_total_product_stock(): void
     {
         $product = Product::factory()->create([

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Notification;
 use App\Models\PriceRequest;
 use App\Models\Product;
 use App\Models\ProductVariant;
@@ -109,7 +110,7 @@ class PriceRequestController extends Controller
             $fullName,
             $attachmentPath
         ): PriceRequest {
-            return PriceRequest::create([
+            $priceRequest = PriceRequest::create([
                 'user_id' => $user->id,
                 'product_id' => $product?->id,
                 'product_variant_id' => $variant?->id,
@@ -130,6 +131,10 @@ class PriceRequestController extends Controller
                 'notes' => $validated['notes'] ?? null,
                 'attachment_path' => $attachmentPath,
             ]);
+
+            Notification::createForPriceRequest($priceRequest);
+
+            return $priceRequest;
         });
 
         return response()->json([

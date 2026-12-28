@@ -204,6 +204,10 @@ class StockMovement extends Model
 
             self::syncProductStock($lockedProduct);
 
+            if ($quantityBefore <= 0 && $quantityAfter > 0) {
+                Notification::resolveStockOut($lockedProduct);
+            }
+
             return $movement;
         }, 3);
     }
@@ -283,6 +287,10 @@ class StockMovement extends Model
             ]);
 
             self::syncProductStock($lockedProduct);
+
+            if ($quantityBefore > 0 && $quantityAfter <= 0) {
+                Notification::createForStockOut($lockedProduct);
+            }
 
             return $movement;
         }, 3);

@@ -80,7 +80,7 @@ const getSavedUser = () => {
   }
 }
 
-function ClientQuotes() {
+function ClientQuotes({ integrated = false }) {
   const [form, setForm] = useState(() => {
     const savedUser = getSavedUser()
 
@@ -95,7 +95,7 @@ function ClientQuotes() {
     }
   })
   const [attachment, setAttachment] = useState(null)
-  const [showForm, setShowForm] = useState(true)
+  const [showForm, setShowForm] = useState(!integrated)
   const [sending, setSending] = useState(false)
   const [formMessage, setFormMessage] = useState('')
   const [formError, setFormError] = useState('')
@@ -230,12 +230,22 @@ function ClientQuotes() {
     setFilters((current) => ({ ...current, [field]: value }))
   }
 
+  const Wrapper = integrated ? 'div' : 'main'
+  const toggleLabel = integrated
+    ? showForm
+      ? 'Voir mes demandes'
+      : 'Nouvelle demande'
+    : showForm
+      ? 'Masquer le formulaire'
+      : 'Nouvelle demande'
+  const ToggleIcon = integrated && showForm ? FileText : showForm ? X : Plus
+
   return (
-    <main className="client-quotes-page">
+    <Wrapper className="client-quotes-page">
       <header className="client-quotes-page-header">
         <div>
           <span>ESPACE CLIENT</span>
-          <h1>Mes demandes de devis sur-mesure</h1>
+          <h1>Mes Demandes de devis</h1>
           <p>
             Décrivez la pièce ou l'équipement recherché. Notre équipe vous
             répond avec une proposition réelle et personnalisée.
@@ -243,10 +253,14 @@ function ClientQuotes() {
         </div>
 
         <div className="client-quotes-page-actions">
-          <Link to="/mon-compte" className="secondary">Mon compte</Link>
-          <button type="button" onClick={() => setShowForm((current) => !current)}>
-            {showForm ? <X size={16} /> : <Plus size={16} />}
-            {showForm ? 'Masquer le formulaire' : 'Nouvelle demande'}
+          {!integrated && <Link to="/mon-compte" className="secondary">Mon compte</Link>}
+          <button
+            type="button"
+            className="client-quotes-new-button"
+            onClick={() => setShowForm((current) => !current)}
+          >
+            <ToggleIcon size={16} />
+            {toggleLabel}
           </button>
         </div>
       </header>
@@ -381,7 +395,8 @@ function ClientQuotes() {
         </section>
       )}
 
-      <section className="client-quotes-list-card">
+      {(!integrated || !showForm) && (
+        <section className="client-quotes-list-card">
         <header>
           <div>
             <h2>Historique de mes demandes</h2>
@@ -530,8 +545,9 @@ function ClientQuotes() {
             })}
           </div>
         )}
-      </section>
-    </main>
+        </section>
+      )}
+    </Wrapper>
   )
 }
 

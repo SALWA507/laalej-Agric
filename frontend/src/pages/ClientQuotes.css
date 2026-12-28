@@ -64,6 +64,30 @@
   cursor: pointer;
 }
 
+.client-quotes-page-actions .client-quotes-new-button {
+  border-radius: 999px;
+  transition:
+    background-color 0.18s ease,
+    border-color 0.18s ease,
+    box-shadow 0.18s ease,
+    transform 0.18s ease;
+}
+
+.client-quotes-page-actions .client-quotes-new-button:hover:not(:disabled) {
+  border-color: #d91537;
+  background: #d91537;
+  box-shadow: 0 4px 12px rgba(229, 29, 63, 0.18);
+  transform: translateY(-1px);
+}
+
+.client-quotes-page-actions .client-quotes-new-button:active:not(:disabled) {
+  border-color: #c81333;
+  background: #c81333;
+  border-radius: 999px;
+  box-shadow: none;
+  transform: translateY(0);
+}
+
 .client-quotes-page-actions a.secondary,
 .client-quotes-form-actions button.secondary {
   border-color: #e3e7ee;

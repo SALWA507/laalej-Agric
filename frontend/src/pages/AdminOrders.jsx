@@ -1,5 +1,5 @@
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 
 import {
   Package,
@@ -14,9 +14,11 @@ import {
   Mail,
   MapPin,
   CreditCard,
+  ChevronDown,
+  Check,
 } from 'lucide-react'
 
-import api from '../services/api'
+import api, { dedupedGet } from '../services/api'
 import './AdminOrders.css'
 
 // ==========================================
@@ -26,14 +28,13 @@ import './AdminOrders.css'
 const statusOptions = [
   { value: 'pending', label: 'En attente' },
   { value: 'processing', label: 'En préparation' },
-  { value: 'shipped', label: 'Expédiée' },
   { value: 'delivered', label: 'Livrée' },
   { value: 'cancelled', label: 'Annulée' },
 ]
 
 const statusTransitions = {
-  pending: ['processing', 'cancelled'],
-  processing: ['shipped', 'cancelled'],
+  pending: ['processing', 'delivered', 'cancelled'],
+  processing: ['shipped', 'delivered', 'cancelled'],
   shipped: ['delivered'],
   delivered: [],
   cancelled: [],
@@ -57,8 +58,13 @@ const getAvailableStatuses = (currentStatus) => {
 // LABELS
 // ==========================================
 
+const legacyStatusLabels = {
+  shipped: 'Expédiée',
+}
+
 const getStatusLabel = (status) => {
   return (
+    legacyStatusLabels[status] ||
     statusOptions.find((item) => item.value === status)?.label ||
     status ||
     '—'
@@ -80,6 +86,92 @@ const getPaymentMethodLabel = (method) => {
   }
 
   return methods[method] || method || '—'
+}
+
+function StatusDropdown({
+  value,
+  options,
+  onChange,
+  disabled = false,
+  labelForValue,
+  variant = '',
+}) {
+  const [open, setOpen] = useState(false)
+  const wrapperRef = useRef(null)
+  const isOpen = open && !disabled
+  const currentLabel = labelForValue
+    ? labelForValue(value)
+    : options.find((option) => option.value === value)?.label || value || '—'
+
+  useEffect(() => {
+    if (!isOpen) return undefined
+
+    const handleOutside = (event) => {
+      if (wrapperRef.current && !wrapperRef.current.contains(event.target)) {
+        setOpen(false)
+      }
+    }
+
+    const handleEscape = (event) => {
+      if (event.key === 'Escape') setOpen(false)
+    }
+
+    document.addEventListener('mousedown', handleOutside)
+    document.addEventListener('keydown', handleEscape)
+
+    return () => {
+      document.removeEventListener('mousedown', handleOutside)
+      document.removeEventListener('keydown', handleEscape)
+    }
+  }, [isOpen])
+
+  return (
+    <div
+      ref={wrapperRef}
+      className={`admin-status-dropdown admin-status-dropdown--${value || 'pending'} ${variant} ${isOpen ? 'open' : ''}`.trim()}
+    >
+      <button
+        type="button"
+        className="admin-status-dropdown-trigger"
+        aria-haspopup="listbox"
+        aria-expanded={isOpen}
+        disabled={disabled}
+        onClick={() => setOpen((current) => !current)}
+      >
+        <span>{currentLabel}</span>
+        <ChevronDown
+          className="admin-status-dropdown-chevron"
+          size={15}
+          aria-hidden="true"
+        />
+      </button>
+
+      {isOpen && (
+        <div className="admin-status-dropdown-menu" role="listbox">
+          {options.map((option) => {
+            const selected = option.value === value
+
+            return (
+              <button
+                type="button"
+                key={option.value}
+                role="option"
+                aria-selected={selected}
+                className={`admin-status-dropdown-option${selected ? ' selected' : ''}`}
+                onClick={() => {
+                  setOpen(false)
+                  if (!selected) onChange(option.value)
+                }}
+              >
+                <span>{option.label}</span>
+                {selected && <Check size={14} aria-hidden="true" />}
+              </button>
+            )
+          })}
+        </div>
+      )}
+    </div>
+  )
 }
 
 // ==========================================
@@ -105,7 +197,7 @@ function AdminOrders() {
       setError('')
       setRefreshing(true)
 
-      const response = await api.get('/admin/orders')
+      const response = await dedupedGet('/admin/orders')
       const data = response.data
 
       setOrders(Array.isArray(data.data) ? data.data : [])
@@ -121,7 +213,7 @@ function AdminOrders() {
   }
 
   useEffect(() => {
-    fetchOrders()
+    queueMicrotask(() => fetchOrders())
   }, [])
 
   // ========================================
@@ -677,33 +769,20 @@ function AdminOrders() {
                   <div>
                     <label>Statut de la commande</label>
 
-                    <select
+                    <StatusDropdown
+                      key={`order-status-${selectedOrder.id}-${selectedOrder.status || 'pending'}-${updating === selectedOrder.id}`}
                       value={selectedOrder.status || 'pending'}
+                      options={statusOptions}
                       disabled={
                         updating === selectedOrder.id ||
                         getAvailableStatuses(selectedOrder.status).length <= 1
                       }
-                      onChange={(e) =>
-                        updateStatus(selectedOrder.id, e.target.value)
+                      labelForValue={getStatusLabel}
+                      variant="admin-status-dropdown--order"
+                      onChange={(status) =>
+                        updateStatus(selectedOrder.id, status)
                       }
-                    >
-                      {getAvailableStatuses(selectedOrder.status).map(
-                        (statusValue) => {
-                          const status = statusOptions.find(
-                            (item) => item.value === statusValue
-                          )
-
-                          return (
-                            <option
-                              key={statusValue}
-                              value={statusValue}
-                            >
-                              {status?.label || statusValue}
-                            </option>
-                          )
-                        }
-                      )}
-                    </select>
+                    />
 
                     {getAvailableStatuses(selectedOrder.status).length <= 1 && (
                       <small>
@@ -715,25 +794,17 @@ function AdminOrders() {
                   <div>
                     <label>Statut du paiement</label>
 
-                    <select
+                    <StatusDropdown
+                      key={`order-payment-${selectedOrder.id}-${selectedOrder.payment_status || 'pending'}-${updating === selectedOrder.id}`}
                       value={selectedOrder.payment_status || 'pending'}
+                      options={paymentStatusOptions}
                       disabled={updating === selectedOrder.id}
-                      onChange={(e) =>
-                        updatePaymentStatus(
-                          selectedOrder.id,
-                          e.target.value
-                        )
+                      labelForValue={getPaymentStatusLabel}
+                      variant="admin-status-dropdown--payment"
+                      onChange={(paymentStatus) =>
+                        updatePaymentStatus(selectedOrder.id, paymentStatus)
                       }
-                    >
-                      {paymentStatusOptions.map((status) => (
-                        <option
-                          key={status.value}
-                          value={status.value}
-                        >
-                          {status.label}
-                        </option>
-                      ))}
-                    </select>
+                    />
                   </div>
 
                 </div>

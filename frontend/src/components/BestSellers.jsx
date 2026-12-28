@@ -9,7 +9,7 @@ import {
   Check,
 } from 'lucide-react'
 
-import api, { fetchProducts } from '../services/api'
+import api, { fetchFavorites, fetchProducts } from '../services/api'
 
 function BestSellers() {
   const [products, setProducts] = useState([])
@@ -45,34 +45,33 @@ function BestSellers() {
           params.on_sale = 1
         }
 
-        const response = await fetchProducts(params)
+        const requests = [fetchProducts(params)]
 
-        const result = Array.isArray(response)
-          ? response
-          : Array.isArray(response?.data)
-            ? response.data
-            : Array.isArray(response?.data?.data)
-              ? response.data.data
-              : []
-
-        let finalProducts = [...result]
-
-        // Ajouter PNEU-001 uniquement dans En vedette
         if (activeTab === 'featured') {
-          const pneuResponse = await fetchProducts({
-            search: 'PNEU-001',
-            per_page: 10,
-          })
+          requests.push(
+            fetchProducts({
+              search: 'PNEU-001',
+              per_page: 10,
+            })
+          )
+        }
 
-          const pneuResults = Array.isArray(pneuResponse)
-            ? pneuResponse
-            : Array.isArray(pneuResponse?.data)
-              ? pneuResponse.data
-              : Array.isArray(pneuResponse?.data?.data)
-                ? pneuResponse.data.data
+        const [response, pneuResponse] = await Promise.all(requests)
+
+        const toList = (payload) =>
+          Array.isArray(payload)
+            ? payload
+            : Array.isArray(payload?.data)
+              ? payload.data
+              : Array.isArray(payload?.data?.data)
+                ? payload.data.data
                 : []
 
-          const pneuMichelin = pneuResults.find(
+        let finalProducts = [...toList(response)]
+
+        // Ajouter PNEU-001 uniquement dans En vedette
+        if (activeTab === 'featured' && pneuResponse) {
+          const pneuMichelin = toList(pneuResponse).find(
             (product) =>
               String(product.reference || '').toUpperCase() === 'PNEU-001'
           )
@@ -125,12 +124,12 @@ function BestSellers() {
       }
 
       try {
-        const response = await api.get('/favorites')
+        const data = await fetchFavorites()
 
-        const favorites = Array.isArray(response.data)
-          ? response.data
-          : Array.isArray(response.data?.data)
-            ? response.data.data
+        const favorites = Array.isArray(data)
+          ? data
+          : Array.isArray(data?.data)
+            ? data.data
             : []
 
         if (active) {

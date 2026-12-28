@@ -10,7 +10,7 @@ import {
   FileText,
 } from 'lucide-react'
 
-import api from '../services/api'
+import api, { fetchFavorites } from '../services/api'
 
 const WHATSAPP_URL =
   'https://wa.me/212658491089?text=Bonjour%20Laalej%20Agricole,%20je%20cherche%20une%20pi%C3%A8ce%20sur%20mes%20favoris'
@@ -44,12 +44,12 @@ function Favorites() {
         setLoading(true)
         setError(false)
 
-        const response = await api.get('/favorites')
+        const data = await fetchFavorites()
 
         if (active) {
           setProducts(
-            Array.isArray(response.data?.data)
-              ? response.data.data
+            Array.isArray(data?.data)
+              ? data.data
               : []
           )
         }

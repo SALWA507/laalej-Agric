@@ -3,8 +3,11 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\Category;
 use App\Models\Product;
 use App\Models\StockMovement;
+use App\Models\Supplier;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -14,6 +17,8 @@ use Illuminate\Validation\ValidationException;
 
 class ProductController extends Controller
 {
+    private const LOW_STOCK_THRESHOLD = 10;
+
     // Liste des produits avec recherche et filtres
     public function index(Request $request)
     {
@@ -67,6 +72,102 @@ class ProductController extends Controller
         return response()->json($query->paginate($perPage));
     }
 
+    // Catalogue administrateur : tous les produits, actifs ou non, avec stock réel.
+    public function adminIndex(Request $request)
+    {
+        $stockTotalsSql = '(SELECT product_id, COALESCE(SUM(quantity), 0) as total_stock FROM stock_balances GROUP BY product_id) as stock_totals';
+        $stockSql = 'COALESCE(stock_totals.total_stock, 0)';
+        $lowStockThresholdSql = $this->lowStockThresholdSql();
+
+        $query = Product::query()
+            ->leftJoin(DB::raw($stockTotalsSql), 'stock_totals.product_id', '=', 'products.id')
+            ->with([
+                'category:id,name',
+                'images:id,product_id,image,sort_order',
+                'stockBalances' => function ($query) {
+                    $query
+                        ->with([
+                            'warehouse:id,name,code',
+                            'location:id,name,code',
+                        ])
+                        ->orderBy('warehouse_id')
+                        ->orderBy('location_id');
+                },
+            ]);
+
+        if ($request->filled('search')) {
+            $search = trim((string) $request->input('search'));
+
+            $query->where(function (Builder $query) use ($search): void {
+                $query->where('name', 'like', "%{$search}%")
+                    ->orWhere('reference', 'like', "%{$search}%")
+                    ->orWhere('brand', 'like', "%{$search}%");
+            });
+        }
+
+        if ($request->filled('brand')) {
+            $query->where('brand', $request->input('brand'));
+        }
+
+        if ($request->filled('category_id')) {
+            $query->where('category_id', (int) $request->input('category_id'));
+        }
+
+        $status = (string) $request->input('status', '');
+
+        if ($status === 'active') {
+            $query->where('is_active', true);
+        } elseif ($status === 'inactive') {
+            $query->where('is_active', false);
+        } elseif ($status === 'in_stock') {
+            $query->whereRaw($stockSql.' > '.$lowStockThresholdSql);
+        } elseif ($status === 'low_stock') {
+            $query->whereRaw($stockSql.' > ?', [0])
+                ->whereRaw($stockSql.' <= '.$lowStockThresholdSql);
+        } elseif ($status === 'out_of_stock') {
+            $query->whereRaw($stockSql.' <= ?', [0]);
+        }
+
+        $perPage = min(
+            max((int) $request->input('per_page', 10), 1),
+            100
+        );
+
+        $paginator = $query->orderBy('name')->paginate($perPage);
+
+        $paginator->getCollection()->transform(
+            fn (Product $product): array => $this->adminProductRow($product)
+        );
+
+        $brands = Product::query()
+            ->whereNotNull('brand')
+            ->where('brand', '!=', '')
+            ->distinct()
+            ->orderBy('brand')
+            ->pluck('brand')
+            ->all();
+
+        $categories = Category::query()
+            ->orderBy('name')
+            ->get(['id', 'name']);
+
+        $suppliers = Supplier::query()
+            ->where('is_active', true)
+            ->orderBy('name')
+            ->get(['id', 'name']);
+
+        return response()->json([
+            'message' => 'Catalogue administrateur.',
+            'data' => $paginator,
+            'filters' => [
+                'brands' => $brands,
+                'categories' => $categories,
+                'suppliers' => $suppliers,
+            ],
+            'summary' => $this->adminSummary($stockSql, $lowStockThresholdSql),
+        ]);
+    }
+
     // Afficher les détails complets d'un produit
     public function show(Product $product)
     {
@@ -114,26 +215,30 @@ class ProductController extends Controller
             'slug' => ['nullable', 'string', 'max:255', 'unique:products,slug'],
             'description' => ['nullable', 'string'],
             'price' => ['required', 'numeric', 'min:0'],
+            'discount_percentage' => ['sometimes', 'nullable', 'numeric', 'min:0', 'max:100'],
             'stock' => ['sometimes', 'integer', 'min:0'],
+            'min_stock' => ['sometimes', 'nullable', 'integer', 'min:0'],
             'reference' => ['nullable', 'string', 'max:255', 'unique:products,reference'],
-            'brand' => ['nullable', 'string', 'max:255'],
+            'brand' => ['required', 'string', 'max:255'],
+            'subcategory' => ['nullable', 'string', 'max:255'],
 
             // Image principale
             'image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
+            'image_url' => ['nullable', 'string', 'max:2048'],
 
-            // Informations supplémentaires
+            // Informations supplAcmentaires
             'model_number' => ['nullable', 'string', 'max:255'],
             'warranty' => ['nullable', 'string', 'max:255'],
             'features' => ['nullable', 'array'],
             'features.*' => ['string'],
             'technical_specs' => ['nullable', 'array'],
 
-            // Galerie : maximum 3 images supplémentaires
+            // Galerie : maximum 3 images supplAcmentaires
             'images' => ['nullable', 'array', 'max:3'],
             'images.*' => ['image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
 
             // Relations
-            'category_id' => ['nullable', 'exists:categories,id'],
+            'category_id' => ['required', 'exists:categories,id'],
             'supplier_id' => ['nullable', 'exists:suppliers,id'],
 
             'is_active' => ['sometimes', 'boolean'],
@@ -144,9 +249,10 @@ class ProductController extends Controller
             ?? Str::slug($validated['name']);
 
         // Enregistrer l'image principale
+        $imageUrl = trim((string) ($validated['image_url'] ?? ''));
         $validated['image'] = $request->hasFile('image')
             ? $request->file('image')->store('products', 'public')
-            : null;
+            : ($imageUrl !== '' ? $imageUrl : null);
 
         $initialStock = array_key_exists('stock', $validated)
             ? (int) $validated['stock']
@@ -154,6 +260,10 @@ class ProductController extends Controller
 
         unset($validated['stock']);
         unset($validated['images']);
+        unset($validated['image_url']);
+        if (! Product::hasMinStockColumn()) {
+            unset($validated['min_stock']);
+        }
 
         $galleryImages = $request->file('images', []);
 
@@ -189,7 +299,7 @@ class ProductController extends Controller
     // Modifier un produit
     public function update(Request $request, Product $product)
     {
-        // Calculer le nombre d'images supplémentaires disponibles
+        // Calculer le nombre d'images supplAcmentaires disponibles
         $existingGalleryCount = $product->images()->count();
         $remainingGallerySlots = max(0, 3 - $existingGalleryCount);
 
@@ -206,7 +316,9 @@ class ProductController extends Controller
 
             'description' => ['nullable', 'string'],
             'price' => ['sometimes', 'required', 'numeric', 'min:0'],
+            'discount_percentage' => ['sometimes', 'nullable', 'numeric', 'min:0', 'max:100'],
             'stock' => ['sometimes', 'integer', 'min:0'],
+            'min_stock' => ['sometimes', 'nullable', 'integer', 'min:0'],
 
             'reference' => [
                 'nullable',
@@ -216,6 +328,7 @@ class ProductController extends Controller
             ],
 
             'brand' => ['nullable', 'string', 'max:255'],
+            'subcategory' => ['nullable', 'string', 'max:255'],
 
             // Image principale
             'image' => [
@@ -225,8 +338,9 @@ class ProductController extends Controller
                 'mimes:jpg,jpeg,png,webp',
                 'max:2048',
             ],
+            'image_url' => ['sometimes', 'nullable', 'string', 'max:2048'],
 
-            // Informations supplémentaires
+            // Informations supplAcmentaires
             'model_number' => ['nullable', 'string', 'max:255'],
             'warranty' => ['nullable', 'string', 'max:255'],
             'features' => ['nullable', 'array'],
@@ -268,6 +382,9 @@ class ProductController extends Controller
 
         unset($validated['stock']);
         unset($validated['images']);
+        if (! Product::hasMinStockColumn()) {
+            unset($validated['min_stock']);
+        }
 
         // Ne pas modifier l'image principale sans nouveau fichier
         unset($validated['image']);
@@ -370,6 +487,143 @@ class ProductController extends Controller
         return response()->json([
             'message' => 'Produit supprimé avec succès.',
         ]);
+    }
+
+    private function adminProductRow(Product $product): array
+    {
+        $balances = $product->stockBalances;
+        $stock = $balances->isEmpty()
+            ? (int) $product->stock
+            : (int) $balances->sum('quantity');
+
+        $stockLocations = $balances
+            ->map(fn ($balance): array => [
+                'warehouse_id' => $balance->warehouse_id === null ? null : (int) $balance->warehouse_id,
+                'warehouse_name' => $balance->warehouse?->name,
+                'warehouse_code' => $balance->warehouse?->code,
+                'location_id' => $balance->location_id === null ? null : (int) $balance->location_id,
+                'location_name' => $balance->location?->name,
+                'location_code' => $balance->location?->code,
+                'quantity' => (int) $balance->quantity,
+            ])
+            ->values()
+            ->all();
+
+        $primaryLocation = collect($stockLocations)
+            ->first(fn (array $balance): bool => $balance['quantity'] > 0)
+            ?? ($stockLocations[0] ?? null);
+
+        $discountPercentage = max(
+            0,
+            min(100, (float) ($product->discount_percentage ?? 0))
+        );
+        $minStock = $this->minStockValue($product);
+
+        return [
+            'id' => (int) $product->id,
+            'name' => $product->name,
+            'slug' => $product->slug,
+            'reference' => $product->reference,
+            'brand' => $product->brand,
+            'subcategory' => $product->subcategory,
+            'description' => $product->description,
+            'price' => (float) $product->price,
+            'discount_percentage' => $discountPercentage,
+            'discounted_price' => $product->discounted_price,
+            'stock' => $stock,
+            'min_stock' => $minStock,
+            'stock_status' => $this->stockStatus($stock, $minStock),
+            'is_active' => (bool) $product->is_active,
+            'image' => $product->image,
+            'image_url' => $product->image_url,
+            'gallery' => $product->images
+                ->map(fn ($image): array => [
+                    'id' => (int) $image->id,
+                    'image_url' => $image->image_url,
+                ])
+                ->values()
+                ->all(),
+            'category' => $product->category ? [
+                'id' => (int) $product->category->id,
+                'name' => $product->category->name,
+            ] : null,
+            'supplier' => $product->supplier ? [
+                'id' => (int) $product->supplier->id,
+                'name' => $product->supplier->name,
+            ] : null,
+            'supplier_id' => $product->supplier_id,
+            'warehouse_name' => $primaryLocation['warehouse_name'] ?? null,
+            'warehouse_code' => $primaryLocation['warehouse_code'] ?? null,
+            'location_name' => $primaryLocation['location_name'] ?? null,
+            'location_code' => $primaryLocation['location_code'] ?? null,
+            'stock_locations' => $stockLocations,
+            'model_number' => $product->model_number,
+            'warranty' => $product->warranty,
+            'features' => $product->features,
+            'technical_specs' => $product->technical_specs,
+            'created_at' => $product->created_at,
+            'updated_at' => $product->updated_at,
+        ];
+    }
+
+    private function stockStatus(int $quantity, ?int $minStock = null): string
+    {
+        $threshold = max(0, (int) ($minStock ?? self::LOW_STOCK_THRESHOLD));
+
+        if ($quantity <= 0) {
+            return 'out_of_stock';
+        }
+
+        if ($quantity <= $threshold) {
+            return 'low_stock';
+        }
+
+        return 'in_stock';
+    }
+
+    private function adminSummary(string $stockSql, string $lowStockThresholdSql): array
+    {
+        $row = Product::query()
+            ->leftJoin(
+                DB::raw('(SELECT product_id, COALESCE(SUM(quantity), 0) as total_stock FROM stock_balances GROUP BY product_id) as stock_totals'),
+                'stock_totals.product_id',
+                '=',
+                'products.id'
+            )
+            ->selectRaw(
+                'COUNT(*) as total_products, '.
+                'COALESCE(SUM(CASE WHEN products.is_active = 1 THEN 1 ELSE 0 END), 0) as active_products, '.
+                'COALESCE(SUM(CASE WHEN products.is_active = 0 THEN 1 ELSE 0 END), 0) as inactive_products, '.
+                'COALESCE(SUM(CASE WHEN '.$stockSql.' > 0 AND '.$stockSql.' <= '.$lowStockThresholdSql.' THEN 1 ELSE 0 END), 0) as low_stock_products, '.
+                'COALESCE(SUM(CASE WHEN '.$stockSql.' <= 0 THEN 1 ELSE 0 END), 0) as out_of_stock_products'
+            )
+            ->first();
+
+        return [
+            'total_products' => (int) ($row->total_products ?? 0),
+            'active_products' => (int) ($row->active_products ?? 0),
+            'inactive_products' => (int) ($row->inactive_products ?? 0),
+            'low_stock_products' => (int) ($row->low_stock_products ?? 0),
+            'out_of_stock_products' => (int) ($row->out_of_stock_products ?? 0),
+        ];
+    }
+
+    private function lowStockThresholdSql(): string
+    {
+        if (Product::hasMinStockColumn()) {
+            return 'CAST(COALESCE(products.min_stock, '.self::LOW_STOCK_THRESHOLD.') AS SIGNED)';
+        }
+
+        return (string) self::LOW_STOCK_THRESHOLD;
+    }
+
+    private function minStockValue(Product $product): int
+    {
+        if (Product::hasMinStockColumn()) {
+            return max(0, (int) ($product->min_stock ?? self::LOW_STOCK_THRESHOLD));
+        }
+
+        return self::LOW_STOCK_THRESHOLD;
     }
 
     // Récupérer les marques partenaires

@@ -1,5 +1,5 @@
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 
 import {
@@ -10,7 +10,7 @@ import {
   ChevronDown,
 } from 'lucide-react'
 
-import api, { fetchProducts } from '../services/api'
+import api, { fetchFavorites, fetchProducts } from '../services/api'
 
 const priceFormatter = new Intl.NumberFormat('fr-FR', {
   minimumFractionDigits: 2,
@@ -41,8 +41,10 @@ function Catalogue() {
 
   const [products, setProducts] = useState([])
   const [loading, setLoading] = useState(true)
+  const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState(null)
   const [failedImages, setFailedImages] = useState([])
+  const hasLoadedProductsRef = useRef(false)
 
   // Filtres
   const search = searchParams.get('search')?.trim() ?? ''
@@ -69,7 +71,12 @@ function Catalogue() {
     let active = true
 
     async function loadProducts() {
-      setLoading(true)
+      if (hasLoadedProductsRef.current) {
+        setRefreshing(true)
+      } else {
+        setLoading(true)
+      }
+
       setError(null)
 
       const params = { per_page: 50 }
@@ -94,17 +101,20 @@ function Catalogue() {
 
         setProducts(productList)
         setFailedImages([])
+        hasLoadedProductsRef.current = true
       } catch (error) {
         console.error('Erreur chargement produits:', error)
 
         if (active) {
-          setProducts([])
           setError(
             'Impossible de charger les produits. Vérifiez que l’API Laravel est accessible.'
           )
         }
       } finally {
-        if (active) setLoading(false)
+        if (active) {
+          setLoading(false)
+          setRefreshing(false)
+        }
       }
     }
 
@@ -167,12 +177,12 @@ function Catalogue() {
       }
 
       try {
-        const response = await api.get('/favorites')
+        const data = await fetchFavorites()
 
-        const favorites = Array.isArray(response.data?.data)
-          ? response.data.data
-          : Array.isArray(response.data)
-            ? response.data
+        const favorites = Array.isArray(data?.data)
+          ? data.data
+          : Array.isArray(data)
+            ? data
             : []
 
         if (active) {
@@ -430,6 +440,12 @@ function Catalogue() {
         </div>
       )}
 
+      {refreshing && (
+        <div className="catalogue-status catalogue-refreshing" role="status">
+          <p>Mise à jour du catalogue…</p>
+        </div>
+      )}
+
       {/* Erreur */}
       {!loading && error && (
         <div className="catalogue-status" role="alert">
@@ -470,7 +486,7 @@ function Catalogue() {
       )}
 
       {/* Produits */}
-      {!loading && !error && displayedProducts.length > 0 && (
+      {!loading && displayedProducts.length > 0 && (
         <div className="product-grid">
           {displayedProducts.map((product) => {
             const stock = Number(product.stock)

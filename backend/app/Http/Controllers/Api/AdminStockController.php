@@ -6,7 +6,6 @@ use App\Http\Controllers\Controller;
 use App\Models\Location;
 use App\Models\Product;
 use App\Models\StockAdjustment;
-use App\Models\StockBalance;
 use App\Models\StockMovement;
 use App\Models\Supplier;
 use App\Models\SupplierReception;
@@ -26,6 +25,36 @@ class AdminStockController extends Controller
 {
     private const LOW_STOCK_THRESHOLD = 10;
 
+    private function supportsProductMinStock(): bool
+    {
+        return Product::hasMinStockColumn();
+    }
+
+    private function productLowStockThresholdSql(string $column = 'products.min_stock'): string
+    {
+        return $this->supportsProductMinStock()
+            ? 'COALESCE('.$column.', '.self::LOW_STOCK_THRESHOLD.')'
+            : (string) self::LOW_STOCK_THRESHOLD;
+    }
+
+    private function applyProductLowStockCondition(Builder $query): Builder
+    {
+        if ($this->supportsProductMinStock()) {
+            return $query->whereColumn('stock', '<=', 'min_stock');
+        }
+
+        return $query->where('stock', '<=', self::LOW_STOCK_THRESHOLD);
+    }
+
+    private function minStockForProduct(Product $product): int
+    {
+        if ($this->supportsProductMinStock()) {
+            return max(0, (int) ($product->min_stock ?? self::LOW_STOCK_THRESHOLD));
+        }
+
+        return self::LOW_STOCK_THRESHOLD;
+    }
+
     public function overview(): JsonResponse
     {
         $timezone = (string) config('app.store_timezone');
@@ -33,24 +62,36 @@ class AdminStockController extends Controller
         $monthStart = $today->copy()->startOfMonth()->utc();
         $chartStart = $today->copy()->subDays(29);
 
-        $purchaseValue = (float) (DB::table('stock_balances')
-            ->whereNotNull('average_cost')
-            ->selectRaw('COALESCE(SUM(valued_quantity * average_cost), 0) as total')
-            ->value('total') ?? 0);
-
-        $saleValue = (float) (DB::table('stock_balances')
+        $balanceAggregates = DB::table('stock_balances')
             ->join('products', 'products.id', '=', 'stock_balances.product_id')
-            ->selectRaw('COALESCE(SUM(stock_balances.quantity * products.price), 0) as total')
-            ->value('total') ?? 0);
+            ->selectRaw(
+                'COALESCE(SUM(stock_balances.quantity), 0) as total_units, '.
+                'COALESCE(SUM(stock_balances.valued_quantity), 0) as valued_units, '.
+                'COALESCE(SUM(CASE WHEN stock_balances.average_cost IS NOT NULL THEN stock_balances.valued_quantity * stock_balances.average_cost ELSE 0 END), 0) as purchase_value, '.
+                'COALESCE(SUM(stock_balances.quantity * products.price), 0) as sale_value, '.
+                'COALESCE(SUM(stock_balances.valued_quantity * products.price), 0) as valued_sale_value'
+            )
+            ->first();
 
-        $valuedSaleValue = (float) (DB::table('stock_balances')
-            ->join('products', 'products.id', '=', 'stock_balances.product_id')
-            ->selectRaw('COALESCE(SUM(stock_balances.valued_quantity * products.price), 0) as total')
-            ->value('total') ?? 0);
-
-        $totalUnits = (int) StockBalance::query()->sum('quantity');
-        $valuedUnits = (int) StockBalance::query()->sum('valued_quantity');
+        $purchaseValue = (float) ($balanceAggregates->purchase_value ?? 0);
+        $saleValue = (float) ($balanceAggregates->sale_value ?? 0);
+        $valuedSaleValue = (float) ($balanceAggregates->valued_sale_value ?? 0);
+        $totalUnits = (int) ($balanceAggregates->total_units ?? 0);
+        $valuedUnits = (int) ($balanceAggregates->valued_units ?? 0);
         $unvaluedUnits = max(0, $totalUnits - $valuedUnits);
+
+        $lowStockCondition = $this->supportsProductMinStock()
+            ? 'products.stock > 0 AND products.min_stock IS NOT NULL AND products.stock <= products.min_stock'
+            : 'products.stock > 0 AND products.stock <= '.self::LOW_STOCK_THRESHOLD;
+
+        $productAggregates = Product::query()
+            ->selectRaw(
+                'COUNT(*) as products_count, '.
+                "COUNT(DISTINCT CASE WHEN reference IS NOT NULL AND reference != '' THEN reference END) as references_count, ".
+                'COALESCE(SUM(CASE WHEN is_active = 1 AND ('.$lowStockCondition.') THEN 1 ELSE 0 END), 0) as low_stock_count, '.
+                'COALESCE(SUM(CASE WHEN is_active = 1 AND stock <= 0 THEN 1 ELSE 0 END), 0) as out_of_stock_count'
+            )
+            ->first();
 
         $stats = [
             'purchase_value' => round($purchaseValue, 2),
@@ -58,18 +99,10 @@ class AdminStockController extends Controller
             'valued_sale_value' => round($valuedSaleValue, 2),
             'valued_units' => $valuedUnits,
             'unvalued_units' => $unvaluedUnits,
-            'references_count' => (int) Product::query()
-                ->whereNotNull('reference')
-                ->where('reference', '!=', '')
-                ->distinct()
-                ->count('reference'),
-            'low_stock_count' => (int) Product::query()
-                ->where('stock', '>', 0)
-                ->where('stock', '<=', self::LOW_STOCK_THRESHOLD)
-                ->count(),
-            'out_of_stock_count' => (int) Product::query()
-                ->where('stock', '<=', 0)
-                ->count(),
+            'products_count' => (int) ($productAggregates->products_count ?? 0),
+            'references_count' => (int) ($productAggregates->references_count ?? 0),
+            'low_stock_count' => (int) ($productAggregates->low_stock_count ?? 0),
+            'out_of_stock_count' => (int) ($productAggregates->out_of_stock_count ?? 0),
             'movements_this_month' => (int) StockMovement::query()
                 ->where('happened_at', '>=', $monthStart)
                 ->count(),
@@ -121,20 +154,19 @@ class AdminStockController extends Controller
             ->pluck('brand')
             ->all();
 
-        $lowStock = Product::query()
-            ->where('stock', '<=', self::LOW_STOCK_THRESHOLD)
+        $lowStockQuery = $this->applyProductLowStockCondition(
+            Product::query()->where('is_active', true)
+        );
+
+        $lowStock = $lowStockQuery
+            ->orderByRaw('CASE WHEN stock <= 0 THEN 0 ELSE 1 END')
             ->orderBy('stock')
             ->orderBy('name')
             ->limit(5)
-            ->get(['id', 'name', 'reference', 'brand', 'stock'])
-            ->map(fn (Product $product): array => [
-                'id' => (int) $product->id,
-                'name' => $product->name,
-                'reference' => $product->reference,
-                'brand' => $product->brand,
-                'stock' => (int) $product->stock,
-                'level' => (int) $product->stock <= 0 ? 'critical' : 'warning',
-            ])
+            ->get($this->supportsProductMinStock()
+                ? ['id', 'name', 'reference', 'brand', 'stock', 'min_stock', 'image']
+                : ['id', 'name', 'reference', 'brand', 'stock', 'image'])
+            ->map(fn (Product $product): array => $this->alertRow($product))
             ->all();
 
         $recentMovements = StockMovement::query()
@@ -230,6 +262,67 @@ class AdminStockController extends Controller
         );
 
         return response()->json($paginator);
+    }
+
+    public function alerts(Request $request): JsonResponse
+    {
+        $search = trim((string) $request->input('search', ''));
+        $perPage = min(max((int) $request->input('per_page', 50), 1), 200);
+
+        $query = $this->applyProductLowStockCondition(
+            Product::query()
+                ->with([
+                    'category:id,name',
+                    'supplier:id,name,is_active,satisfaction_rate,phone,email,warranty,origin',
+                ])
+                ->where('is_active', true)
+        );
+
+        if ($search !== '') {
+            $like = '%'.mb_strtolower($search).'%';
+
+            $query->where(function (Builder $builder) use ($like): void {
+                $builder->whereRaw('LOWER(name) LIKE ?', [$like])
+                    ->orWhereRaw('LOWER(COALESCE(reference, \'\')) LIKE ?', [$like])
+                    ->orWhereRaw('LOWER(COALESCE(brand, \'\')) LIKE ?', [$like])
+                    ->orWhereHas('category', function (Builder $categoryQuery) use ($like): void {
+                        $categoryQuery->whereRaw('LOWER(name) LIKE ?', [$like]);
+                    })
+                    ->orWhereHas('supplier', function (Builder $supplierQuery) use ($like): void {
+                        $supplierQuery->whereRaw('LOWER(name) LIKE ?', [$like]);
+                    });
+            });
+        }
+
+        $deficitOrderSql = $this->supportsProductMinStock()
+            ? '(CAST(stock AS SIGNED) - CAST(min_stock AS SIGNED)) asc'
+            : '(CAST(stock AS SIGNED) - '.self::LOW_STOCK_THRESHOLD.') asc';
+
+        $paginator = $query
+            ->orderByRaw('CASE WHEN stock <= 0 THEN 0 ELSE 1 END')
+            ->orderByRaw($deficitOrderSql)
+            ->orderBy('name')
+            ->paginate($perPage);
+
+        $paginator->getCollection()->transform(
+            fn (Product $product): array => $this->alertRow($product)
+        );
+
+        $summary = [
+            'total' => (int) $this->applyProductLowStockCondition(
+                Product::query()->where('is_active', true)
+            )->count(),
+            'critical' => (int) $this->applyProductLowStockCondition(
+                Product::query()->where('is_active', true)->where('stock', '>', 0)
+            )->count(),
+            'out_of_stock' => (int) Product::query()->where('is_active', true)->where('stock', '<=', 0)->count(),
+        ];
+
+        return response()->json([
+            'message' => 'Alertes stock critiques.',
+            'data' => $paginator,
+            'summary' => $summary,
+        ]);
     }
 
     public function movements(Request $request): JsonResponse
@@ -976,13 +1069,15 @@ class AdminStockController extends Controller
             $query->where('stock_balances.warehouse_id', (int) $request->input('warehouse_id'));
         }
 
+        $thresholdSql = $this->productLowStockThresholdSql();
+
         if ($request->input('status') === 'out_of_stock') {
             $query->whereRaw('COALESCE(stock_balances.quantity, 0) <= ?', [0]);
         } elseif ($request->input('status') === 'low_stock') {
             $query->whereRaw('COALESCE(stock_balances.quantity, 0) > ?', [0])
-                ->whereRaw('COALESCE(stock_balances.quantity, 0) <= ?', [self::LOW_STOCK_THRESHOLD]);
+                ->whereRaw('COALESCE(stock_balances.quantity, 0) <= '.$thresholdSql);
         } elseif ($request->input('status') === 'in_stock') {
-            $query->whereRaw('COALESCE(stock_balances.quantity, 0) > ?', [self::LOW_STOCK_THRESHOLD]);
+            $query->whereRaw('COALESCE(stock_balances.quantity, 0) > '.$thresholdSql);
         }
 
         return $query;
@@ -1004,6 +1099,7 @@ class AdminStockController extends Controller
                 'name' => $product->name,
                 'reference' => $product->reference,
                 'brand' => $product->brand,
+                'image_url' => $product->image_url,
                 'price' => (float) $product->price,
             ],
             'warehouse' => $product->warehouse_id === null ? null : [
@@ -1025,17 +1121,67 @@ class AdminStockController extends Controller
                 : round($valuedQuantity * $pump, 2),
             'sale_value' => round((float) $quantity * (float) $product->price, 2),
             'valued_sale_value' => round($valuedQuantity * (float) $product->price, 2),
-            'status' => $this->stockStatus($quantity),
+            'status' => $this->stockStatus($quantity, $this->minStockForProduct($product)),
         ];
     }
 
-    private function stockStatus(int $quantity): string
+    private function alertRow(Product $product): array
     {
+        $stock = (int) $product->stock;
+        $minStock = $this->minStockForProduct($product);
+        $deficit = max(0, $minStock - $stock);
+        $recommendedQty = $stock <= 0 ? max($minStock, 1) : $deficit;
+
+        return [
+            'id' => (int) $product->id,
+            'name' => $product->name,
+            'reference' => $product->reference,
+            'brand' => $product->brand,
+            'image_url' => $product->image_url,
+            'stock' => $stock,
+            'min_stock' => $minStock,
+            'deficit' => $deficit,
+            'recommended_qty' => $recommendedQty,
+            'level' => $this->criticalityLevel($stock, $minStock),
+            'category' => $product->category ? [
+                'id' => (int) $product->category->id,
+                'name' => $product->category->name,
+            ] : null,
+            'supplier' => $product->supplier ? [
+                'id' => (int) $product->supplier->id,
+                'name' => $product->supplier->name,
+                'is_active' => (bool) $product->supplier->is_active,
+                'satisfaction_rate' => $product->supplier->satisfaction_rate,
+                'phone' => $product->supplier->phone,
+                'email' => $product->supplier->email,
+                'warranty' => $product->supplier->warranty,
+                'origin' => $product->supplier->origin,
+            ] : null,
+        ];
+    }
+
+    private function criticalityLevel(int $stock, int $minStock): string
+    {
+        if ($stock <= 0) {
+            return 'out_of_stock';
+        }
+
+        if ($minStock > 0 && $stock <= (int) ceil($minStock * 0.5)) {
+            return 'critical';
+        }
+
+        return 'warning';
+    }
+
+    private function stockStatus(int $quantity, ?int $minStock = null): string
+    {
+        $threshold = max(0, (int) ($minStock ?? self::LOW_STOCK_THRESHOLD));
+
         if ($quantity <= 0) {
             return 'out_of_stock';
         }
 
-        if ($quantity <= self::LOW_STOCK_THRESHOLD) {
+        if ($quantity <= $threshold) {
             return 'low_stock';
         }
 
